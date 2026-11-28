@@ -97,9 +97,12 @@ JUDGE_BATCH = 4
 # How much of a PR's text goes into its judgment: the description, each comment or review, each comment on a line.
 JUDGE_BODY_CHARS = 3000
 JUDGE_COMMENT_CHARS = 1500
+# A bot's comment is read further: a review bot's verdict (its scores, the fix scope, what it wants before merge, the
+# proof it misses) sits past the first 1500 characters (openclaw's ClawSweeper).
+JUDGE_BOT_CHARS = 6000
 JUDGE_LINE_CHARS = 600
 JUDGE_REASONS = ["Changes requested", "Reply needed", "Checks failing", "Merge conflicts", "Rebase needed", "CLA not signed",
-                 "Draft", "Description out of date", "Other"]
+                 "Draft", "Description out of date", "Bot review", "Other"]
 JUDGE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -648,10 +651,13 @@ async def judge_prs(due: list[dict], jobs: list[dict], failed_at: dict) -> None:
                     who += " (bot)"
                 if item.get("role"):
                     who += f" [{item['role']}]"
+                limit = JUDGE_COMMENT_CHARS
+                if item.get("bot"):
+                    limit = JUDGE_BOT_CHARS
                 if item["type"] == "comment":
-                    text += f"- {item['at']} {who} commented: {item['body'][:JUDGE_COMMENT_CHARS]}\n"
+                    text += f"- {item['at']} {who} commented: {item['body'][:limit]}\n"
                 if item["type"] == "review":
-                    text += f"- {item['at']} {who} reviewed ({item['state']}): {item['body'][:JUDGE_COMMENT_CHARS]}\n"
+                    text += f"- {item['at']} {who} reviewed ({item['state']}): {item['body'][:limit]}\n"
                     for comment in item["comments"][:10]:
                         text += f"    on {comment['path']}:{comment['line']}, {comment['login']}: {comment['body'][:JUDGE_LINE_CHARS]}\n"
                 if item["type"] == "commit":
@@ -683,8 +689,10 @@ async def judge_prs(due: list[dict], jobs: list[dict], failed_at: dict) -> None:
         prompt = (
             f"The pull requests below were opened by the GitHub user {you} (the user), with the help of our AI agents, "
             "who write the code, replies, rebases and new versions for them. For each one, decide whether it needs "
-            "something from our side NOW to move on, or whether it waits on others: the maintainers' review, their OK "
-            "to run CI for a first-time contributor, a re-review after we answered, the merge.\n"
+            "something from our side NOW to move on or to be looked at, or whether it waits on others: the maintainers' "
+            "review, their OK to run CI for a first-time contributor, a re-review after we answered, the merge. Where a "
+            "bot rates PRs, maintainers look only at well rated ones, so what holds our rating down is ours to do now "
+            "(below).\n"
             "- A request from a reviewer or maintainer (in a review, a comment, a comment on a line, or on the issue the "
             "PR fixes) that we haven't done: compare its time with our newest commit and our replies. A reply that only "
             "promises it, without the commit, is not done. What our agents' jobs said is no proof: check the commits.\n"
@@ -713,15 +721,29 @@ async def judge_prs(due: list[dict], jobs: list[dict], failed_at: dict) -> None:
             "gets, a crash, a required check failing) and the commits don't fix it yet. Style, nitpicks, wording, a "
             "misplaced comment, tests it would like, corner cases beyond the issue, or a suggestion it marks optional: "
             "no action. We never answer bots, so a finding left unanswered is no action by itself.\n"
-            "- Thank-yous, approvals with no asks, a maintainer saying they'll look later, bot notes with no findings, "
-            "coverage reports: no action.\n"
+            "- A bot that rates or gates PRs for the maintainers (a rating or proof label, a needs-proof status, scores, a "
+            "list of what to do before merge) is different: maintainers sort PRs by it. Everything its newest verdict says "
+            "holds the rating down or is missing, and that we can do, is action, also when it found no bug and its "
+            "before-merge list only waits on maintainers: proof it misses (an end-to-end run, a test shown failing on the "
+            "base and passing on the head, an upgrade run, a run on the current head), a fix it calls partial (the rest of "
+            "the issue, unless that needs another repo or hardware), low-value tests, a description to bring up to date; "
+            "then a new review asked for the project's way. Its notes on tests and proof (missing end-to-end proof, a test "
+            "not shown failing on the base) are such items even when its before-merge list is empty or says None. "
+            "reasons: Bot review, with each such item in detail, and detail ends with asking the bot for a new review the "
+            "project's way once they are on the PR (such a bot often reviews only once, and the old rating stays until "
+            "asked). Its verdict older than our newest edit of the description or our newest commit, with no new review "
+            "asked for since: that request is action by itself. Only what "
+            "a maintainer alone can do (approve workflow runs, run CI, review, merge) is no action.\n"
+            "- Thank-yous, approvals with no asks, a maintainer saying they'll look later, bot notes with no findings and "
+            "no asks, coverage reports: no action.\n"
             "reasons: the kinds of what is needed (Changes requested also for a request made in a comment). detail: when "
             "action is needed, one to three plain sentences saying exactly what has to be done, with who asked and when "
             "(it is handed to our agent as its task); empty otherwise. Everything that needs action is our agents' to "
             "settle, never the user's: they write code, new versions and rebases, replies, new titles and descriptions, "
             "and close the PR when only something they can't do would move it on. Never ask them to mark it ready for "
             "review, change its labels, request reviewers, or approve or re-run checks, which no tool of theirs does. "
-            "When only the maintainers or the project's gate can move it on: no action.\n"
+            "When only the maintainers or the project's gate can move it on: no action, except a rating bot's items we can "
+            "do (above), which are action even then.\n"
             "Answer for every pull request, by its id.\n\n" + "\n\n".join(texts)
         )
         try:
