@@ -80,11 +80,13 @@ really blocks the merge, and asks you on the Dashboard's Blockers page before it
 checks passed, no conflicts), Awaiting CI (checks running or waiting for a maintainer's OK), else Awaiting approval.
 state is the PR as others left it: its newest commit, checks, failed checks, a conflict (GitHub's word), the draft
 state, labels, the newest comment or review by someone else (a bot's too) and the newest comment on an issue it fixes.
-agent_settings also keeps "action_base", "action_key", "action_state", "action_tries" and "action_version"
-(mark_action_given): what its agent was last given of that, the state then, how many times on the same newest commit,
-and the JUDGMENT_VERSION it was given under. Once that job ended with the state unchanged, the agent has decided: it
-did what we can, or found nothing for us to do, and the PR waits for others (Waiting approval) until the state changes.
-So Needs action only has PRs an agent is on, or is about to be given.
+agent_settings also keeps "action_base", "action_key", "action_state", "action_tries", "action_repeats" and
+"action_version" (mark_action_given): what its agent was last given of that, the state then, how many times on the same
+newest commit, how many times again with that state unchanged, and the JUDGMENT_VERSION it was given under. Once that
+job ended with the state unchanged, the agent has decided: it did what we can, or found nothing for us to do, and the PR
+waits for others (Waiting approval) until the state changes. Unless Claude's judgment, made after that job ended (it
+reads what the job said and did), still finds something we can do: that goes to the agent again, up to ACTION_REPEATS
+times. So Needs action only has PRs an agent is on, or is about to be given.
 
 needs_reply() lists the open threads in drafts mode with an agent where someone else wrote after you and after
 answered_at, or (your PR) the checks failed on a newest commit no agent was given yet, or anything else changed on
@@ -130,6 +132,9 @@ CLA = re.compile(r"\bcla\b|cla[-_]|license/cla|contributor license", re.IGNORECA
 # rating bot's asks go when it found no bug: openclaw's ClawSweeper rated ours below what maintainers look at and
 # nothing acted on it), and so is what their agent was given under them: it is given again under these.
 JUDGMENT_VERSION = 7
+# How many more times a PR nobody else touched goes to its agent when a judgment made after its last job still finds
+# something we can do (action_of).
+ACTION_REPEATS = 2
 ACTION_LABELS = ["Merge conflicts", "CLA not signed", "Not sent", "Changes requested", "Checks failing", "Reply needed", "Draft",
                  "Rebase needed", "Description out of date", "New comment", "New review", "Bot review", "Other"]
 
@@ -395,6 +400,11 @@ class PRTracking:
             setting = self.data["agent_settings"].setdefault(pr_id, empty)
             if setting.get("action_base") != base:
                 setting["action_tries"] = 0
+            # Given again with nothing changed on it (action_of): counted, so it stops after ACTION_REPEATS.
+            if state is not None and setting.get("action_state") == state:
+                setting["action_repeats"] = setting.get("action_repeats", 0) + 1
+            else:
+                setting["action_repeats"] = 0
             setting["action_base"] = base
             setting["action_key"] = key
             setting["action_state"] = state
@@ -504,7 +514,14 @@ class PRTracking:
                 continue
             if job["thread"] == pr["id"] or (job["issue"] or "").lower() in linked or (job["thread"] or "").lower() in linked:
                 open_jobs.append(job)
-        if reasons and setting.get("action_state") == state and not open_jobs:
+        # Unless Claude read it again after that job ended (its notes, our commits and edits) and still finds something we
+        # can do: then it goes to the agent again, up to ACTION_REPEATS times on the same state (openclaw#206134: its agent
+        # put the proof in the description but never asked the rating bot for a new review, and it sat at gold shrimp).
+        given_at = (setting.get("action_key") or "").split("|")[-1]
+        again = judgment is not None and judgment["needs"] and judged_at > given_at
+        if setting.get("action_repeats", 0) >= ACTION_REPEATS:
+            again = False
+        if reasons and setting.get("action_state") == state and not open_jobs and not again:
             reasons = []
             detail = ""
         # How it waits otherwise, in GitHub's words.

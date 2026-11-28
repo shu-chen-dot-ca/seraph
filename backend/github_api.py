@@ -909,7 +909,12 @@ async def keep_prs() -> None:
                         ". Settle the CLA as Approvals says: no blocker when it is signed or on its way, or the project "
                         "merges the user's PRs with it pending; else ask_approval with kind cla, and sign it once approved"
                     )
-                if tries > 0:
+                if tries > 0 and setting.get("action_state") == action["state"]:
+                    reason += (
+                        ". Your last job on it ended without settling this, and nobody else changed it since: read again what "
+                        "you did and do what is still open now"
+                    )
+                elif tries > 0:
                     reason += ". Your last job on it ended without settling this, and something changed on it since"
                 entry = {
                     "id": pr["id"], "kind": "pr", "relation": "author", "state": "open", "title": pr["title"], "url": pr["url"],
