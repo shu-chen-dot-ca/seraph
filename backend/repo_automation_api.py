@@ -62,9 +62,10 @@ other numbers its issues' merge (issue_tags.py): only its AI policy does.
 
 Every repo's strategy (github_searcher/repo_strategy.py) decides which of its issues may be worked at all: only the
 kinds of issue (critical, high, normal or low bugs, features, docs) whose PRs from outsiders get merged there at least
-80% of the time, or 40% in a repo that matters (Target or Prioritized), and not bigger than the sizes that get merged
-there. keep_strategies() makes them, the repos that matter first, and again weekly. A repo with no strategy yet, or
-whose strategy takes no kind, isn't scanned. A repo that matters isn't held to its column's Issues to scan (MATTER_SCAN
+80% of the time (in a repo that matters, Target or Prioritized: 70%, or 50% for critical and high bugs), and not bigger
+than the sizes that get merged there. keep_strategies() makes them, the repos that matter first, and again weekly. A
+repo with no strategy yet, or whose strategy takes no kind, isn't scanned. A repo that matters isn't held to its
+column's Issues to scan (MATTER_SCAN
 at least) and also reads every open issue with one of its strategy's issue_labels (its P0/P1, say) opened within
 LABEL_SCAN_DAYS. Issues with one of the strategy's skip_labels, or with a priority label (PRIORITY) that isn't among its
 issue_labels, are skipped before any look; the looks are told the strategy (strategy_text), and an issue read in full
