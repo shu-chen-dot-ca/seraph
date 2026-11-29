@@ -113,7 +113,9 @@ take_from_catalog in backend/issues_api.py).
 - Filtered out: on Open, not tagged free with merge likely, or its complexity isn't among the repo's issue levels. It
   leaves the Issues list at once.
 - The rest on Open: Claude reads them, up to PER_RUN of one repo in one run with no tools (claude_judge.py), with
-  DEFAULT_RULES, the repo's instructions and its strategy on top, and picks which to take. The picked ones go to the
+  DEFAULT_RULES, the repo's instructions and its strategy on top, and picks which to take. In a Prioritized repo it is
+  also told to prefer, of issues with a like chance of merging, substantial work (a feature, or a fix across several
+  files with tests) over one-line changes, never at the cost of the chance. The picked ones go to the
   end of Catalog, the best chance first, the others leave the Issues list. Each issue is asked about once per basis
   (the instructions, the levels, its last change on GitHub and the strategy), kept in PICKED_FILE: one you move back
   from Catalog to Open stays there until one of those changes.
@@ -888,6 +890,14 @@ async def pick_for_catalog() -> None:
         strategy = repo_strategies.get(repo)
         if strategy is None:
             continue
+        # The user's Prioritized repos: well-known projects where we go deep, so bigger work at the same chance.
+        deep = ""
+        if agents.repo_columns.get(repo.lower(), "catalog") == "prioritized":
+            deep = (
+                "This is one of the user's Prioritized repositories, well-known projects where we go deep: of issues with "
+                "a like chance of merging, prefer substantial work (a feature, or a fix across several files with tests) "
+                "over one-line changes. Never trade merge chance for size.\n\n"
+            )
         for start in range(0, len(entries), PER_RUN):
             run = entries[start:start + PER_RUN]
             lines = []
@@ -902,7 +912,7 @@ async def pick_for_catalog() -> None:
                 "and these already passed our checks: nobody else is on them, they are of the kinds that get outsiders' "
                 "pull requests merged there, and a pull request from us would likely get merged. Pick which ones our agents "
                 "should take on now: what matters most is that our pull request gets merged.\n\n"
-                f"Rules: {DEFAULT_RULES} What they exclude, in their own words: {explore.profile['exclude'] or 'nothing'}\n"
+                f"{deep}Rules: {DEFAULT_RULES} What they exclude, in their own words: {explore.profile['exclude'] or 'nothing'}\n"
                 f"The user's instructions for this repo, on top of the rules: {instructions}\n\n"
                 f"{strategy_text(strategy)}\n\n"
                 "Answer take true or false for every issue, by its number.\n\n" + "\n".join(lines)
