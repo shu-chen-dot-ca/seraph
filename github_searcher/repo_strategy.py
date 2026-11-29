@@ -44,7 +44,9 @@ How it is made (make()):
    bigger work too, and the severe bugs (SEVERE: critical and high) at MATTER_BAR (50%) or more: there a severe fix
    is worth an even chance, a small one isn't (the user, 11-28: "openclaw even at 40%, but P1 only"; 11-29: never a
    class where most outsiders' PRs get closed, so 50%). A severe class with too little data to have a chance goes
-   with the next less severe one taken (P0s with P1s). Our own PRs count from OURS_MIN_AGE_DAYS on: what
+   with the next less severe one taken (P0s with P1s). Nothing at all is taken where fewer than MIN_OUTSIDERS (10)
+   outsiders' settled PRs were read (overall's authors), whatever the chances and whether the repo matters: a
+   mirror, or a repo with too little outside activity to trust. Our own PRs count from OURS_MIN_AGE_DAYS on: what
    happened to us lately is the best evidence there is, and one still open by then counts as not merged.
    max_lines: sizes whose chance is under SIZE_SHARE of the best size's do clearly worse; the limit is the biggest
    size that doesn't, below the biggest that does (size is a second filter: the class already makes the bar). None
@@ -113,6 +115,7 @@ RETRY_HOURS = 6
 BAR = 0.8
 MATTER_BAR = 0.5
 MATTER_ALL_BAR = 0.7
+MIN_OUTSIDERS = 10
 SEVERE = ["critical bug", "high bug"]
 OURS_MIN_AGE_DAYS = 7
 SIZE_SHARE = 0.6
@@ -198,8 +201,8 @@ class RepoStrategies:
         self.strategies = {}
         if self.path.exists():
             self.strategies = json.loads(self.path.read_text())
-        # Every strategy is taken by the rules of now at once, from the numbers it has (11-29: new bars). One whose
-        # take changed no longer matches its notes_take: due, so it is made again in its turn.
+        # Every strategy is taken by the rules of now at once, from the numbers it has (11-29: new bars and
+        # MIN_OUTSIDERS). One whose take changed no longer matches its notes_take: due, so it is made again in its turn.
         # Older versions than 2 may not have the numbers decide reads: they are due anyway.
         for strategy in self.strategies.values():
             if strategy.get("error") or not strategy.get("classes") or strategy.get("version") not in [2, STRATEGY_VERSION]:
@@ -300,9 +303,12 @@ def decide(strategy: dict, matters: bool) -> None:
     if matters:
         strategy["bar"] = MATTER_BAR
     strategy["take"] = []
+    # Too few outsiders read: a mirror, or a repo nobody outside sends PRs to. Its chances say nothing, so nothing is
+    # taken, even where it matters. A strategy without these numbers counts as none read.
+    authors = (strategy.get("overall") or {}).get("authors") or 0
     for name in CLASSES:
         chance = strategy["classes"][name]["chance"]
-        if chance is None:
+        if chance is None or authors < MIN_OUTSIDERS:
             continue
         if chance >= BAR:
             strategy["take"].append(name)
@@ -590,6 +596,8 @@ async def make(name: str, matters: bool, ours: list[dict], login: str = "", now:
     strategy["notes_take"] = list(strategy["take"])
     if not strategy["take"]:
         strategy["summary"] = "No kind of issue gets an outsider's PR merged here often enough."
+        if overall["authors"] < MIN_OUTSIDERS:
+            strategy["summary"] = f"Too few outsiders send PRs here to go by: {overall['authors']} read, {MIN_OUTSIDERS} needed."
         strategy["focus"] = "No issue fits."
         return strategy
 
