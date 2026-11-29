@@ -68,6 +68,11 @@ RELEASED_FILE keeps when, so only a new job on it brings it back. The PRs and is
 keep_your_repositories(), also in the background, reads your repositories again every YOUR_REPOS_SECONDS, at once when
 you sign in or out, and soon after a change (github_searcher/your_repositories.py), so the app knows which repos are
 your own.
+
+keep_pr_outcomes(), also in the background, reads what became of your merged PRs (github_searcher/pr_outcomes.py): the
+review rounds each one took before its merge, and whether a later change reverted it or had to fix it. A few PRs every
+OUTCOMES_SECONDS. GET /api/insights is the Dashboard's Insights table of them (frontend/src/InsightsDialog.tsx): a row
+per repository with a PR of yours, and the total.
 """
 
 import asyncio
@@ -84,6 +89,7 @@ from backend.shared import agents, github_account, inbox, issues, pr_tracking, y
 from github_searcher.claude_judge import judge
 from github_searcher.github_account import DATA_DIR, PICTURES_BRANCH, SendError
 from github_searcher import profile_readme
+from github_searcher.pr_outcomes import PROutcomes
 from github_searcher.pr_tracking import ROLLUP
 from github_searcher.search import get_action_runs, get_check_runs, get_commit_statuses, get_full_thread, get_pr_files
 
@@ -154,6 +160,10 @@ PROFILE_README_SECONDS = 24 * 60 * 60
 PROFILE_README_RETRY_SECONDS = 5 * 60
 # How often your repositories are read again (keep_your_repositories): one cheap request.
 YOUR_REPOS_SECONDS = 60
+# How often a few of your merged PRs are read for what became of them (keep_pr_outcomes).
+OUTCOMES_SECONDS = 5 * 60
+# What became of your merged PRs. Here, not in backend/shared.py: nothing else uses it.
+pr_outcomes = PROutcomes()
 THREAD_ID = r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#(\d+)"
 # A finished check run's conclusion, and a commit status, in the pop-up's words.
 CONCLUSIONS = {
@@ -964,3 +974,25 @@ async def keep_your_repositories() -> None:
             except Exception as error:
                 print(f"[your repositories] could not read them: {error}")
         await asyncio.sleep(10)
+
+
+async def keep_pr_outcomes() -> None:
+    """Runs as long as the backend: every OUTCOMES_SECONDS, reads a few of your merged PRs for what became of them
+    (github_searcher/pr_outcomes.py update). A round that fails is tried again next round."""
+    while True:
+        # The wait comes first: after a start, your PRs are read in before anything is read of them.
+        await asyncio.sleep(OUTCOMES_SECONDS)
+        summary = pr_tracking.summary()
+        if summary["checked_at"] is None:
+            continue
+        try:
+            await pr_outcomes.update(summary["items"])
+        except Exception as error:
+            print(f"[pr outcomes] could not read them: {error}")
+
+
+@router.get("/insights")
+async def insights() -> dict:
+    """The Dashboard's Insights (frontend/src/InsightsDialog.tsx): your PRs per repository, how they were merged and
+    what became of them, and the total (github_searcher/pr_outcomes.py insights)."""
+    return pr_outcomes.insights(pr_tracking.summary()["items"])
