@@ -102,6 +102,9 @@ refresh() reads them all again, one GraphQL query each (and one Actions call per
 updated_at in the search didn't change isn't read again. The backend calls it every few minutes, soon after something
 was sent or you commented, and on Check now (backend/github_api.py). One that fails to read keeps its last status,
 with the error. error at the top is why a search failed. version goes up on every change.
+
+stale_prs() picks the PRs of ours that nobody else answered for some days, which the Automation closes
+(backend/automation_api.py).
 """
 
 import copy
@@ -109,7 +112,7 @@ import json
 import os
 import re
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -966,3 +969,34 @@ class PRTracking:
             self.data["checked_at"] = datetime.now(UTC).isoformat()
             self.data["error"] = error
             self.save()
+
+
+def stale_prs(prs: list[dict], jobs: list[dict], opened: list[str], now: datetime, days: int) -> list[dict]:
+    """The PRs of ours that nobody else answered for days calendar days, which the Automation closes
+    (backend/automation_api.py). Of prs (summary()'s items): the open ones we opened from a draft (never one you opened
+    by hand) where nobody but us and bots said anything since it was opened, or since someone else's newest comment or
+    review (last_activity). Not an approved one: it waits for its merge. Not one with an open job on it or on an issue it
+    fixes (jobs: the Jobs list), and never one for an issue our agents opened (opened: their ids, "owner/name#n" in
+    lower case): we never give one up."""
+    job_issue = {job["id"]: job["issue"] for job in jobs}
+    cutoff = now - timedelta(days=days)
+    stale = []
+    for pr in prs:
+        if pr["relation"] != "author" or pr["state"] != "open" or pr["draft_id"] is None or pr["review"] == "approved":
+            continue
+        last = datetime.fromisoformat(pr["opened_at"])
+        if pr["last_activity"] is not None and datetime.fromisoformat(pr["last_activity"]["at"]) > last:
+            last = datetime.fromisoformat(pr["last_activity"]["at"])
+        if last > cutoff:
+            continue
+        # The issues it fixes, and its job's.
+        fixes = [f"{pr['repo']}#{issue['number']}".lower() for issue in pr["issues"]]
+        if job_issue.get(pr["job"]) is not None:
+            fixes.append(job_issue[pr["job"]].lower())
+        if any(issue_id in opened for issue_id in fixes):
+            continue
+        busy = [job for job in jobs if job["status"] in ["queued", "working", "waiting_on_user", "paused"] and (job["thread"] == pr["id"] or (job["thread"] or "").lower() in fixes or (job["issue"] or "").lower() in fixes)]
+        if busy:
+            continue
+        stale.append(pr)
+    return stale
