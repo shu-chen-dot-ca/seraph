@@ -48,6 +48,8 @@ repo_strategies = RepoStrategies()
 # Explore skips the repos on this old list; nothing adds to it any more.
 tracked = RepoList("tracked.json")
 explore = Explore(repos, tracked, repo_signals)
+# A repo is let in only when its strategy takes some kind of issue (repo_strategy.py).
+explore.strategies = repo_strategies
 inbox = Inbox()
 github_account = GithubAccount(inbox)
 # A claim whose job ended isn't posted (github_account.py send).

@@ -113,6 +113,7 @@ from dotenv import load_dotenv
 
 from github_searcher.agent.github_tools import GithubTools
 from github_searcher import secret_vault, token_usage
+from github_searcher import repo_strategy
 from github_searcher.claude_judge import AGENT_HOME, JudgeError, judge
 from github_searcher.claude_models import MODELS, SIDE_MODEL
 from github_searcher.search import get_readme, get_repository, search_repositories
@@ -295,6 +296,7 @@ KEPT_REASONS = [
     "Not a code project",
     "An agent can't do it alone",
     "Out of scope",
+    "No kind of issue merges often enough",
 ]
 # The tags a run can filter on, "section:value", each with its label on the page (also why a repo is skipped on the
 # page's Skipped line). The same thresholds as the tags' colors on the page: replies in 2 days are green, over a week
@@ -390,6 +392,9 @@ class Explore:
         self.repos = repos
         self.tracked = tracked
         self.repo_signals = repo_signals
+        # The repos' strategies (repo_strategy.py), set by backend/shared.py: a repo is let in only when some kind of
+        # issue there gets outsiders' PRs merged often enough. None: not asked.
+        self.strategies = None
         self.path = DATA_DIR / "explore_profile.json"
         self.version = 0
         self.profile = copy.deepcopy(DEFAULT_PROFILE)
@@ -1161,6 +1166,18 @@ class Explore:
                     return
                 if self.stopping or (run["count"] is not None and run["found"] >= run["count"]):
                     return
+
+            # Last, as it reads the most: its strategy (repo_strategy.py), from its PR history. Some kind of issue must get
+            # an outsider's PR merged there at least BAR of the time, or nothing there is worth our PRs.
+            if self.strategies is not None:
+                strategy = await repo_strategy.make(name, False, [])
+                if not strategy["take"]:
+                    reason = "No kind of issue merges often enough"
+                    self.checked[name.lower()] = {"at": datetime.now(UTC).isoformat(), "reason": reason}
+                    self.save_checked()
+                    run["skipped"][reason] = run["skipped"].get(reason, 0) + 1
+                    return
+                self.strategies.put(name, strategy)
 
             info = await asyncio.to_thread(get_repository, owner, repo)
             fit = FIT_LEVELS[verdict["fit"]]
