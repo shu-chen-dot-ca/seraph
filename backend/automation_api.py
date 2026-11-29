@@ -8,7 +8,7 @@ Its settings and what it did, in AUTOMATION_FILE (DATA_DIR/automation.json):
     {"on": bool, "active_repos": int,
      "add_repos": bool,                                False: Add repositories off (below)
      "take_new": bool,                                 False: Pause new issues (below)
-     "rules": {"fast_days", "normal_days", "max_open_days", "close_days", "idle_days", "leave_days": int},
+     "rules": {"fast_days", "normal_days", "max_open_days", "close_days", "idle_days", "leave_days", "stale_days": int},
      "new_repos": the level of automation the repos it adds get (a repo's, repo_automation_api.py),
      "archived": {"owner/name": when it archived it, ...},
      "closed": ["owner/name#n", ...],                the PRs of ours it closed
@@ -32,9 +32,10 @@ explore.py), so they stay out of the code and out of git. summary() adds them.
 
     Label = {"label", "rank", "why", "merged", "closed", "open", "days", "idle", "per_day"}
 
-Each repo's label comes from our PRs there: the ones pr_tracking.py follows that we opened, not the ones this closed, nor
-one an agent made again as a fresh PR, which closes the old one (backend/issues_api.py keep_stale_prs). Days are
-business days, Monday to Friday, except idle. The numbers are the rules' (RULES at first):
+Each repo's label comes from our PRs there: the ones pr_tracking.py follows that we opened, not the ones this closed
+(below: we gave them up, nobody turned them down), nor one an agent made again as a fresh PR, which closes the old one
+(a draft's replaces, inbox.py). Days are business days, Monday to Friday, except idle. The numbers are the rules' (RULES
+at first; a rule a saved file lacks has its value there):
     Fast          ours merged within fast_days (the median of them: days)
     Normal        within normal_days
     Slow          longer
@@ -66,10 +67,16 @@ repositories is on, it keeps active_repos repos active (below). And while on:
   still open are closed (their agent set to Off first, so nobody drafts about it). Never for an issue our agents opened
   (its job goes on, its PR stays open): we never give one up; keep_branches_clean
   (backend/github_api.py) deletes their branches, as it does for every PR of ours that isn't open.
+- closes our PRs that nobody else answered for stale_days calendar days, in any repo (listed, archived or removed;
+  pr_tracking.py stale_prs): open ones made from a draft (never one you opened by hand) where nobody but us and bots
+  said anything since it was opened, or since someone else's newest comment or review. Not an approved one (it waits
+  for its merge), not one with an open job on it or on an issue it fixes, and never one for an issue our agents opened.
+  Their agent is set to Off first, as above. Until 11-29 an agent made such a PR again fresh instead
+  (backend/issues_api.py stale_pr_days): that closed the old one as well, and the new one met the same silence.
 - unarchives a repo it archived when one of ours there gets merged after that, unless it is still Not merging.
 - archives a repo that had No issues for leave_days days too. Archived repos stay in Repos, so Explore never adds one
   again.
-Only repos it archived are unarchived or get their PRs closed: one you archived stays yours.
+Only repos it archived are unarchived or get their PRs closed close_days after: one you archived stays yours.
 
 Add repositories (add_repos), with Manage repositories on or off: it keeps active_repos repos active (in Repos, not
 archived, not in Target or Prioritized: those are worked whatever the cap; MAX_ACTIVE at most). What Explore found goes into Repos at once, the best first: quality over quantity, so
@@ -140,13 +147,14 @@ from github_searcher.claude_models import COLUMN_MODELS
 from github_searcher.explore import FAMOUS_STARS, FIT_LEVELS, MAX_MEDIAN_DAYS_TO_MERGE, MIN_ACTIVE_CONTRIBUTORS, MIN_CLOSED_PRS, MIN_CONTRIBUTORS, MIN_OPEN_ISSUES, MIN_STARS, STANDING_LEVELS
 from github_searcher.github_account import SendError
 from github_searcher.issue_tags import DATA_DIR
+from github_searcher.pr_tracking import stale_prs
 
 router = APIRouter(prefix="/api")
 
 AUTOMATION_FILE = DATA_DIR / "automation.json"
 CHECK_SECONDS = 60
 # The rules at first; the Settings tab changes them.
-RULES = {"fast_days": 3, "normal_days": 5, "max_open_days": 10, "close_days": 10, "idle_days": 14, "leave_days": 30}
+RULES = {"fast_days": 3, "normal_days": 5, "max_open_days": 10, "close_days": 10, "idle_days": 14, "leave_days": 30, "stale_days": 28}
 MIN_CLOSED = 2
 MAX_CLOSED_SHARE = 0.5
 LOG_KEPT = 200
@@ -181,6 +189,8 @@ EMPTY = {"on": False, "active_repos": MAX_ACTIVE, "take_new": True, "rules": RUL
 automation = copy.deepcopy(EMPTY)
 if AUTOMATION_FILE.is_file():
     automation.update(json.loads(AUTOMATION_FILE.read_text()))
+# A rule added after the file was saved (stale_days, 11-29) has its value in RULES.
+automation["rules"] = {**RULES, **automation["rules"]}
 # Minimum stars is gone: the Include says how big a repo should be, and Explore keeps its own minimum (explore.py
 # MIN_STARS).
 automation.pop("min_stars", None)
@@ -673,6 +683,22 @@ async def automate() -> None:
         automation["closed"].append(pr["id"])
         pr_tracking.wanted = True
         log.append({"at": at, "repo": pr["repo"], "what": f"Closed #{pr['number']}", "why": f"Still open {rules['close_days']} business days after the repo was archived"})
+
+    # Our PRs nobody else answered for stale_days calendar days are closed, in any repo: a maintainer silent that long
+    # won't merge it, and it holds a place under the Open PRs limits (pr_tracking.py stale_prs).
+    for pr in stale_prs(prs, jobs.list(), opened, now, rules["stale_days"]):
+        if pr["id"] in STATE["tried"]:
+            continue
+        STATE["tried"].append(pr["id"])
+        pr_tracking.set_agent(pr["id"], "off", None)
+        try:
+            await asyncio.to_thread(github_account.manage, "close", pr["repo"], pr["number"])
+        except SendError as error:
+            log.append({"at": at, "repo": pr["repo"], "what": f"Could not close #{pr['number']}", "why": str(error)})
+            continue
+        automation["closed"].append(pr["id"])
+        pr_tracking.wanted = True
+        log.append({"at": at, "repo": pr["repo"], "what": f"Closed #{pr['number']}", "why": f"Nobody else answered it in {rules['stale_days']} days"})
 
     automation["log"] = (automation["log"] + log)[-LOG_KEPT:]
     if json.dumps(automation) != before:

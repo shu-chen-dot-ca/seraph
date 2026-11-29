@@ -1365,9 +1365,9 @@ class Agents:
         self.notify(author.id, text)
 
     def remake_pr(self, pr: dict, days: int) -> dict | None:
-        """One of the user's PRs that an agent owns had no update on GitHub for days (backend/issues_api.py
-        keep_stale_prs): its agent makes it again as a fresh PR, all its changes on the newest base with a clean history
-        and a fresh description, as a fix_issue job whose thread is that PR. Its draft replaces the PR, which is closed
+        """One of the user's PRs that an agent owns had no update on GitHub for days (nothing calls this on its own since
+        11-29: the Automation closes those, backend/automation_api.py): its agent makes it again as a fresh PR, all its
+        changes on the newest base with a clean history and a fresh description, as a fix_issue job whose thread is that PR. Its draft replaces the PR, which is closed
         once the new one is on GitHub. pr is pr_tracking's entry. Returns the job, or None when its agent is gone."""
         agent = self.agents.get(pr["agent"])
         if agent is None:

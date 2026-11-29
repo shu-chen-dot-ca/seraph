@@ -1,6 +1,5 @@
-"""The Issues list's background work: the facts and tags of every issue on the board, Remove automatically, giving
-Catalog's cards to agents, and remaking stalled PRs. The list itself has no page any more: the Automation fills it and
-agents take from it.
+"""The Issues list's background work: the facts and tags of every issue on the board, Remove automatically and giving
+Catalog's cards to agents. The list itself has no page any more: the Automation fills it and agents take from it.
 
 Removing never takes out an issue an agent is working on (a job on it queued, working or waiting on the user), and
 neither does an undo or redo (github_searcher/issue_list.py): its job has to be cancelled first. An agent gets an issue
@@ -101,11 +100,10 @@ don't read them again until it has room, and Add issues doesn't read its open is
 That saves GitHub's quota for the repos that can take work. Once it has room, they are read again before an agent takes
 one (the tags' age above).
 
-Its stale_pr_days (14 at first, None: off) closes PRs that stalled: an open PR of yours that an agent owns
-(opened from its draft, never one you opened by hand) with no update on GitHub for that many days is made again by its
-agent as a fresh PR, all its changes on the newest code with a clean history and every review point done
-(Agents.remake_pr); once the new one is on GitHub the old one is closed (github_account.py). Never one on an archived
-or removed repo: it waits there as it is. keep_stale_prs() looks every STALE_CHECK_SECONDS. Once per PR: not while a job on it is open, and never again after its remake job.
+Stalled PRs are no longer made again fresh here (stale_pr_days, until 11-29): each remake closed the old PR, which
+GitHub counts as closed without a merge, and the new one mostly met the same silence, so one stalled fix lowered the
+merge rate again and again. The Automation closes ours that nobody else answered for its stale_days instead, once
+(backend/automation_api.py).
 
 An open job on a board issue the app no longer wants done is stopped by its agent (Agents.stop_job tells it, once):
 the issue was deleted on GitHub or moved away (keep_facts finds it gone, drop_gone_issue: it then leaves the list for
@@ -159,13 +157,9 @@ AUTO_REMOVE_OFF = {
     "refresh_prs_minutes": 10,
     # Agents working on the board's issues at once, the next from the top of Catalog (keep_catalog_agents).
     "max_agents": 3,
-    # An open PR an agent owns with no update on GitHub for this many days is made again fresh (keep_stale_prs); None: off.
-    "stale_pr_days": 14,
 }
 # How often keep_catalog_agents looks for room for another agent on the board.
 CATALOG_AGENTS_SECONDS = 30
-# How often keep_stale_prs looks for PRs with no update for stale_pr_days.
-STALE_CHECK_SECONDS = 10 * 60
 # Remove automatically's rules apply right after new tags come in, and this often anyway (issues get older).
 AUTO_REMOVE_SECONDS = 15 * 60
 # The Dashboard's Automation (backend/automation_api.py, which imports this file): its labels rank the repos.
@@ -817,42 +811,3 @@ def take_from_catalog() -> None:
         busy[repo] = busy.get(repo, 0) + 1
         total += 1
         room -= 1
-
-
-async def keep_stale_prs() -> None:
-    """Runs as long as the backend: has the PRs that stalled made again fresh (see the top of this file)."""
-    while True:
-        try:
-            remake_stale_prs()
-        except Exception:
-            # A file or an agent failed: the next round tries again.
-            traceback.print_exc()
-        await asyncio.sleep(STALE_CHECK_SECONDS)
-
-
-def remake_stale_prs() -> None:
-    rules = dict(AUTO_REMOVE_OFF)
-    if AUTO_REMOVE_FILE.is_file():
-        rules.update(json.loads(AUTO_REMOVE_FILE.read_text()))
-    if rules["stale_pr_days"] is None:
-        return
-    # GitHub's own format, so it compares as text with the PRs' updated_at.
-    cutoff = (datetime.now(UTC) - timedelta(days=rules["stale_pr_days"])).strftime("%Y-%m-%dT%H:%M:%SZ")
-    all_jobs = jobs.list()
-    archived = [name.lower() for name in repos.archived()]
-    removed = [name.lower() for name in repos.removed()]
-    for pr in pr_tracking.summary()["items"]:
-        # Only an open PR of yours an agent owns: never one you opened by hand, nor one on an archived or removed repo.
-        if pr["relation"] != "author" or pr["state"] != "open" or pr["agent"] is None or pr["draft_id"] is None:
-            continue
-        if pr["repo"].lower() in archived or pr["repo"].lower() in removed:
-            continue
-        if pr["updated_at"] > cutoff:
-            continue
-        # Once: not while a job on it is open, and never again after its remake job.
-        taken = False
-        for job in all_jobs:
-            if job["thread"] == pr["id"] and (job["kind"] == "fix_issue" or job["status"] in ["queued", "working", "waiting_on_user"]):
-                taken = True
-        if not taken:
-            agents.remake_pr(pr, rules["stale_pr_days"])
