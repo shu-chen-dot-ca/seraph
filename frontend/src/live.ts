@@ -426,6 +426,8 @@ export type VMSummary = {
   cpus: number;
   memory_gb: number;
   disk_gb: number;
+  pending_cpus: number | null; // CPUs set while it ran that it gets at its next start (Restart), or null
+  pending_memory_gb: number | null; // the same for memory
   internet: boolean;
   env_names: string[];
   status: VMStatus;

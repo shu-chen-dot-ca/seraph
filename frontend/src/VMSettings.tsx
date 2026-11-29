@@ -11,15 +11,16 @@ other views never see secrets): they come from GET /api/vms/{name}/settings, fet
 the names change (an agent can add or remove empty ones) unless you have unsaved edits. Once you save a value for an
 empty one, the agent that added it is told and carries on.
 
-CPU and memory only change here while the VM is stopped; they apply on the next start. Max desktops changes at any
-time: it is how many agents can work in the VM at the same time at most, each on its own desktop (screen, mouse,
+CPU and memory change at any time with Apply. A stopped VM gets them at its next start, a running one right away when
+Incus can change them live. What it can't shows "Applies on next restart" by Apply, with a Restart button there (it
+restarts at once, like the page's Restart; the start gives the VM the new numbers). Max desktops changes at any time: it is how many agents can work in the VM at the same time at most, each on its own desktop (screen, mouse,
 keyboard and home folder). Agents add desktops up to it, and the + and × above the desktop on the Overview add or
 remove one at any time. It can't go below how many the VM has; remove some first.
 Rename works running or not; the page moves to the new name (#/vms/<new name>). Seraph's own VM, where Fix all on the
 Feedback dialog works (FIX_VM), keeps its name and can't be deleted.
 */
 
-import { Eye, EyeOff, Loader2, Plus, Power, Trash2, X } from "lucide-react";
+import { Eye, EyeOff, Loader2, Plus, Power, RotateCw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -57,7 +58,7 @@ export default function VMSettings(props: { name: string }) {
   const [rows, setRows] = useState<EnvRow[]>([]);
   const [envLoaded, setEnvLoaded] = useState(false);
   const [envEdited, setEnvEdited] = useState(false);
-  // Which change is on its way: "rename", "shutdown", "resources", "max_desktops", "internet", "env" or "delete".
+  // Which change is on its way: "rename", "shutdown", "resources", "restart", "max_desktops", "internet", "env" or "delete".
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -100,9 +101,13 @@ export default function VMSettings(props: { name: string }) {
   }
 
   const stopped = vm.status === "stopped";
-  const shownCpus = cpus === "" ? String(vm.cpus) : cpus;
-  const shownMemory = memory === "" ? String(vm.memory_gb) : memory;
-  const resourcesChanged = shownCpus !== String(vm.cpus) || shownMemory !== String(vm.memory_gb);
+  // What it gets at its next start when some of it is waiting, else what it has.
+  const savedCpus = vm.pending_cpus === null ? vm.cpus : vm.pending_cpus;
+  const savedMemory = vm.pending_memory_gb === null ? vm.memory_gb : vm.pending_memory_gb;
+  const pending = vm.pending_cpus !== null || vm.pending_memory_gb !== null;
+  const shownCpus = cpus === "" ? String(savedCpus) : cpus;
+  const shownMemory = memory === "" ? String(savedMemory) : memory;
+  const resourcesChanged = shownCpus !== String(savedCpus) || shownMemory !== String(savedMemory);
   const cpuChoices = options === null ? [vm.cpus] : options.cpus;
   const memoryChoices = options === null ? [vm.memory_gb] : options.memory_gb;
   const shownMaxDesktops = maxDesktops === null ? String(vm.max_desktops) : maxDesktops;
@@ -127,13 +132,30 @@ export default function VMSettings(props: { name: string }) {
     setBusy("resources");
     setError("");
     try {
-      await api(`/api/vms/${encodeURIComponent(vmName)}/resources`, {
+      const result = await api<{ pending: boolean }>(`/api/vms/${encodeURIComponent(vmName)}/resources`, {
         method: "PUT",
         body: { cpus: Number(shownCpus), memory_gb: Number(shownMemory) },
       });
       setCpus("");
       setMemory("");
-      toast.success(`${vmName} gets ${shownCpus} CPUs and ${shownMemory} GB on its next start.`);
+      // When some of it waits for a restart, the line by Apply says so.
+      if (stopped) {
+        toast.success(`${vmName} gets ${shownCpus} CPUs and ${shownMemory} GB on its next start.`);
+      } else if (!result.pending) {
+        toast.success(`${vmName} now has ${shownCpus} CPUs and ${shownMemory} GB.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+    setBusy("");
+  }
+
+  // Right away, like the page's Restart. The start gives it the CPUs and memory waiting for it.
+  async function restart() {
+    setBusy("restart");
+    setError("");
+    try {
+      await api(`/api/vms/${encodeURIComponent(vmName)}/restart`, { method: "POST" });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -248,7 +270,7 @@ export default function VMSettings(props: { name: string }) {
           <h2 className="mb-1.5 border-b pb-1 font-semibold">Resources</h2>
           <div className="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
             <label className="text-muted-foreground">CPUs</label>
-            <Select value={shownCpus} onValueChange={setCpus} disabled={!stopped}>
+            <Select value={shownCpus} onValueChange={setCpus}>
               <SelectTrigger className="w-40">
                 <SelectValue />
               </SelectTrigger>
@@ -262,7 +284,7 @@ export default function VMSettings(props: { name: string }) {
             </Select>
 
             <label className="text-muted-foreground">Memory</label>
-            <Select value={shownMemory} onValueChange={setMemory} disabled={!stopped}>
+            <Select value={shownMemory} onValueChange={setMemory}>
               <SelectTrigger className="w-40">
                 <SelectValue />
               </SelectTrigger>
@@ -279,11 +301,25 @@ export default function VMSettings(props: { name: string }) {
             <span className="tabular-nums">{vm.disk_gb} GB</span>
 
             <span />
-            <div>
-              <Button size="sm" onClick={applyResources} disabled={!stopped || !resourcesChanged || busy !== ""}>
+            <div className="flex items-center gap-2">
+              <Button size="sm" onClick={applyResources} disabled={!resourcesChanged || busy !== ""}>
                 {busy === "resources" && <Loader2 className="animate-spin" />}
                 Apply
               </Button>
+              {pending && stopped && <span className="text-muted-foreground">Applies on next start</span>}
+              {pending && !stopped && (
+                <>
+                  <span className="text-muted-foreground">Applies on next restart</span>
+                  <Button variant="outline" size="sm" onClick={restart} disabled={vm.status !== "running" || busy !== ""}>
+                    {busy === "restart" || vm.status === "stopping" || vm.status === "starting" ? (
+                      <Loader2 className="animate-spin" />
+                    ) : (
+                      <RotateCw />
+                    )}
+                    Restart
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </section>
