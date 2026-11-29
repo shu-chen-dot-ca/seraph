@@ -32,6 +32,8 @@ The kinds of work:
 - explore: Explore's look at a repository's issues and pull requests; explore_reader: the helpers it hands threads to
   (they only read and report back).
 - image: the image agent (sandbox/image_agent.py). fix_problems: Fix all, the run that fixes the app (problem_fixes.py).
+- repo_strategy: the notes of a repo's strategy (repo_strategy.py): what gets outsiders' PRs merged there, from the
+  numbers and a sample of its PRs. Sorting those PRs into classes is a judgment.
 """
 
 FABLE = "claude-fable-5-2"
@@ -60,6 +62,7 @@ MODELS = {
     "explore_reader": SONNET,
     "image": OPUS,
     "fix_problems": OPUS,
+    "repo_strategy": OPUS,
 }
 # A column's Model on the Repositories page, by its name there ("default": the ones above).
 COLUMN_MODELS = {"fable": FABLE, "opus": OPUS, "sonnet": SONNET}
