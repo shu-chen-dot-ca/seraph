@@ -5,8 +5,9 @@ who was unhappy with us, an issue that was already taken, a VM that ran out of m
 sees on its own, like a GitHub token that stopped working (From: Seraph).
 
 Fix all, at the right of the tabs, starts a run: Claude Code fixes all the open feedback at once in Seraph's own VM,
-the fixes that pass the tests are pushed and the app is released (github_searcher/problem_fixes.py). Nothing else
-starts one. While one runs the button waits, and the Runs tab links to the VM.
+the fixes that pass the tests are pushed and the app is released (github_searcher/problem_fixes.py). A run also starts
+by itself once more than 10 open items no run has tried yet are waiting. While one runs the button waits, and the Runs
+tab links to the VM.
 
 Three tabs: Open (where it opens), Closed and Runs; Fix all goes to Runs. Open and Closed are a table, newest first:
 About (the issue or pull request, opens on GitHub), Feedback (its text, three lines until clicked), From (the agent,
