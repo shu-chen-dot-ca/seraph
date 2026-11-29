@@ -91,6 +91,10 @@ requests (max_open_prs) holds all repos together the same way (the same count, s
 says which repos' cards may be taken: a repo whose policy isn't read yet counts as unclear, no_ai never goes, and ours
 go anyway.
 
+Only a card of a kind its repo's strategy takes is taken (github_searcher/repo_strategy.py): one whose PR has a high
+chance of a merge there; a repo with no strategy yet waits for it (ours go anyway). Within a column the best chance goes
+first, and the agent is told what gets PRs merged there (the strategy's fixer notes).
+
 A repo with Take issues on that is at its Open PRs at once is held (HELD, worked out by take_from_catalog every round):
 its issues on the board's Open and Catalog (no job, or only cancelled ones) can't be taken now, so keep_facts and keep_tags
 don't read them again until it has room, and Add issues doesn't read its open issues (backend/repo_automation_api.py).
@@ -121,7 +125,7 @@ import time
 import traceback
 from datetime import UTC, datetime, timedelta
 
-from backend.shared import agents, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, repo_signals, repos
+from backend.shared import agents, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, repo_signals, repo_strategies, repos
 from github_searcher.claude_models import COLUMN_MODELS
 from github_searcher.explore import FAMOUS_STARS, MAX_MEDIAN_DAYS_TO_MERGE, MIN_STARS
 from github_searcher.inbox import AUTOMATION_FILE
@@ -648,6 +652,10 @@ def take_from_catalog() -> None:
             blocked = [None, "fixed", "out of scope", "can't validate"]
         if tag is None or tag.get("merge") in blocked:
             continue
+        # Only an issue of a kind its repo's strategy takes: one a PR of ours has a high chance for there
+        # (repo_strategy.py). A repo with no strategy yet waits for it. Ours go anyway.
+        if not repo_strategies.allows(item["repo"], tag.get("kind"), tag.get("severity"), tag.get("lines")) and item["id"].lower() not in opened:
+            continue
         # Read recently: a held repo's cards wait unread (HELD), and are read again once it has room. Ours go anyway.
         stale = datetime.fromisoformat(tag["judged_at"]) < datetime.now(UTC) - timedelta(minutes=rules["refresh_catalog_minutes"] * 2)
         if stale and item["id"].lower() not in opened:
@@ -748,8 +756,16 @@ def take_from_catalog() -> None:
     for name, each in repo_signals.all().items():
         if name.lower() in days and each.get("median_days_to_merge") is not None:
             days[name.lower()] = round(each["median_days_to_merge"])
-    # By column (REPO_COLUMNS), then by those tiers, then by those days, each in the order above; ours stay first.
-    waiting.sort(key=lambda issue_id: (0 if issue_id.lower() in opened else 1, REPO_COLUMNS.index(columns[issue_id.split("#")[0].lower()]), tiers[issue_id.split("#")[0].lower()], days[issue_id.split("#")[0].lower()]))
+    # Each card's chance of a merge, by its repo's strategy and its kind (repo_strategy.py), to a tenth: within a column,
+    # the best chance first.
+    chances = {}
+    for issue_id in waiting:
+        tag = tags.get(issue_id) or {}
+        chance = repo_strategies.chance(issue_id.split("#")[0], tag.get("kind"), tag.get("severity"))
+        chances[issue_id] = round(chance or 0, 1)
+    # By column (REPO_COLUMNS), then by chance, then by those tiers, then by those days, each in the order above; ours
+    # stay first.
+    waiting.sort(key=lambda issue_id: (0 if issue_id.lower() in opened else 1, REPO_COLUMNS.index(columns[issue_id.split("#")[0].lower()]), -chances[issue_id], tiers[issue_id.split("#")[0].lower()], days[issue_id.split("#")[0].lower()]))
 
     # Each repo's Open PRs at once (backend/repo_automation_api.py), counted as its card on the Repositories page shows
     # them: its open PRs of yours (green) and its issues in progress (yellow: fix_issue jobs still open with no PR yet),
@@ -791,7 +807,8 @@ def take_from_catalog() -> None:
             continue
         if max_open is not None and total >= max_open and issue_id.lower() not in opened:
             continue
-        agents.assign(issue_id, None, None)
+        strategy = repo_strategies.get(issue_id.split("#")[0])
+        agents.assign(issue_id, None, None, strategy=(strategy or {}).get("fixer", ""))
         board = issues.board()
         issues.set_board([each for each in board["catalog"] if each != issue_id], board["order"], board["held"])
         busy[repo] = busy.get(repo, 0) + 1
