@@ -1,6 +1,7 @@
 """Fix all (github_searcher/problem_fixes.py): what a run keeps when it fails or is cut off, the items it closes instead
-of trying again, when a run starts by itself (due), the scope its fixes must keep to, its push to main (never forced),
-and the release it makes (the next patch after the last release, and its notes).
+of trying again, when a run starts by itself (due), what Claude Code is asked to judge (real feedback), the scope its
+fixes must keep to, its push to main (never forced), and the release it makes (the next patch after the last release,
+and its notes).
 
 Nothing here runs Claude Code, starts a VM or reaches GitHub: VMs are fakes, GitHub is an httpx.MockTransport, the scope
 is checked in a git repo made in pytest's temporary folder, and everything is kept there, never in DATA_DIR."""
@@ -274,6 +275,15 @@ def test_the_prompt_names_what_may_never_change_and_the_tries():
     for path in LOCKED:
         assert path in text
     assert f"after {MAX_TRIES} runs it is closed too" in text
+
+
+def test_the_prompt_asks_to_act_only_on_real_feedback():
+    text = PROMPT.format(locked=", ".join(LOCKED), tries=MAX_TRIES)
+
+    assert "First judge each item: is it real feedback?" in text
+    assert 'put it in no_change with why "same as prb_x"' in text
+    assert "something outside Seraph: a GitHub outage, a maintainer's own choice, the host computer" in text
+    assert "Items that aren't real feedback go in no_change with why, and get no code change" in text
 
 
 def git(repo, *args):
