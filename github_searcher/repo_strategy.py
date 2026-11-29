@@ -40,11 +40,12 @@ How it is made (make()):
    evidence of our chance, and we aren't among the outsiders then. A class (or size) with fewer than MIN_EVIDENCE
    people and PRs of ours behind it has no chance: it isn't taken.
 5. take: the classes whose chance is at least BAR (80%). In a repo that matters to the user (in Target or
-   Prioritized on the Repositories page) also the severe bugs (SEVERE: critical and high) at MATTER_BAR (40%) or
-   more: there a severe fix is worth a 40% chance, a small one isn't (the user, 11-28: "openclaw even at 40%, but P1
-   only"). A severe class with too little data to have a chance goes with the next less severe one taken (P0s with
-   P1s). Our own PRs count from OURS_MIN_AGE_DAYS on: what happened to us lately is the best evidence there is, and
-   one still open by then counts as not merged.
+   Prioritized on the Repositories page) we go deeper: any class at MATTER_ALL_BAR (70%) or more, features and other
+   bigger work too, and the severe bugs (SEVERE: critical and high) at MATTER_BAR (50%) or more: there a severe fix
+   is worth an even chance, a small one isn't (the user, 11-28: "openclaw even at 40%, but P1 only"; 11-29: never a
+   class where most outsiders' PRs get closed, so 50%). A severe class with too little data to have a chance goes
+   with the next less severe one taken (P0s with P1s). Our own PRs count from OURS_MIN_AGE_DAYS on: what
+   happened to us lately is the best evidence there is, and one still open by then counts as not merged.
    max_lines: sizes whose chance is under SIZE_SHARE of the best size's do clearly worse; the limit is the biggest
    size that doesn't, below the biggest that does (size is a second filter: the class already makes the bar). None
    when no size does worse.
@@ -56,6 +57,9 @@ How it is made (make()):
 
 A strategy older than REFRESH_DAYS is made again (backend/repo_automation_api.py keep_strategies), and so is one
 whose notes were written for other classes (notes_take: a move into or out of Target or Prioritized changed the bar).
+When the store loads, every strategy is taken again by the rules of now (decide) from the numbers it has, so new bars
+apply at once without making it again; one whose take changed that way no longer matches its notes_take, and is made
+again in its turn too.
 A failed one keeps the last good strategy (failed_at, last_error) and is tried again after RETRY_HOURS; with none
 before, an error record is kept and tried again after an hour. version goes up by one on every change, like the other
 stores.
@@ -107,7 +111,8 @@ OVERALL_PRIOR = 0.3
 MIN_EVIDENCE = 4
 RETRY_HOURS = 6
 BAR = 0.8
-MATTER_BAR = 0.4
+MATTER_BAR = 0.5
+MATTER_ALL_BAR = 0.7
 SEVERE = ["critical bug", "high bug"]
 OURS_MIN_AGE_DAYS = 7
 SIZE_SHARE = 0.6
@@ -193,11 +198,15 @@ class RepoStrategies:
         self.strategies = {}
         if self.path.exists():
             self.strategies = json.loads(self.path.read_text())
-        # Strategies made by version 2 (11-28, an hour before 3): the same numbers, taken by the rules of now at once,
-        # and made again in their turn (notes_take None: due).
+        # Every strategy is taken by the rules of now at once, from the numbers it has (11-29: new bars). One whose
+        # take changed no longer matches its notes_take: due, so it is made again in its turn.
+        # Older versions than 2 may not have the numbers decide reads: they are due anyway.
         for strategy in self.strategies.values():
-            if strategy.get("version") == 2 and not strategy.get("error"):
-                decide(strategy, strategy["matters"])
+            if strategy.get("error") or not strategy.get("classes") or strategy.get("version") not in [2, STRATEGY_VERSION]:
+                continue
+            decide(strategy, strategy.get("matters", False))
+            # Made by version 2 (11-28, an hour before 3): the same numbers, made again in their turn (notes_take None).
+            if strategy["version"] == 2:
                 strategy["version"] = STRATEGY_VERSION
                 strategy["notes_take"] = None
 
@@ -285,7 +294,7 @@ class RepoStrategies:
 
 
 def decide(strategy: dict, matters: bool) -> None:
-    """Set the bar, the classes taken and max_lines from the chances."""
+    """Set the bar, the classes taken and max_lines from the chances (module docstring, step 5)."""
     strategy["matters"] = matters
     strategy["bar"] = BAR
     if matters:
@@ -293,9 +302,13 @@ def decide(strategy: dict, matters: bool) -> None:
     strategy["take"] = []
     for name in CLASSES:
         chance = strategy["classes"][name]["chance"]
-        if chance is not None and chance >= BAR:
+        if chance is None:
+            continue
+        if chance >= BAR:
             strategy["take"].append(name)
-        elif chance is not None and matters and name in SEVERE and chance >= MATTER_BAR:
+        elif matters and chance >= MATTER_ALL_BAR:
+            strategy["take"].append(name)
+        elif matters and name in SEVERE and chance >= MATTER_BAR:
             strategy["take"].append(name)
     # A critical bug with no chance of its own (too few of them) goes with high bugs when those are taken.
     if strategy["classes"]["critical bug"]["chance"] is None and "high bug" in strategy["take"]:
@@ -643,7 +656,7 @@ async def make(name: str, matters: bool, ours: list[dict], login: str = "", now:
         f"Our own record there: {our_merged} merged, {our_closed} not merged, {our_open} still open.\n"
         f"By class:\n{table}\nBy size:\n{size_table}\n"
         f"We take: {', '.join(strategy['take']) or 'none'} (any kind at {100 * BAR:.0f}% or more; in a repo that matters to "
-        f"us, severe bugs from {100 * MATTER_BAR:.0f}%).\n"
+        f"us, any kind from {100 * MATTER_ALL_BAR:.0f}% and severe bugs from {100 * MATTER_BAR:.0f}%).\n"
         f"Labels on these PRs:\n" + "\n".join(label_lines) + "\n\n"
         "Merged:\n" + "\n".join(describe(pr) for pr in merged_sample) + "\n"
         "Not merged:\n" + "\n".join(describe(pr) for pr in other_sample) + "\n"

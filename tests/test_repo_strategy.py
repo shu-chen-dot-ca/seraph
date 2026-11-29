@@ -1,5 +1,6 @@
 """Each repo's strategy (github_searcher/repo_strategy.py): which PRs count as an outsider's, the chance of each kind of
-issue, the bar a kind must make (80%, or 40% in a repo that matters), and the store's answers to the Issues board.
+issue, the bar a kind must make (80%; in a repo that matters 70%, or 50% for severe bugs), and the store's answers to
+the Issues board.
 
 GitHub and Claude are fakes: the PR history is hand-made in the shape search.py's PR_HISTORY_QUERY gives, each PR's class
 is set by its title ("crash ...", "fix ...", "add ...", "docs ..."), and "now" is fixed at NOW. The cases rebuild what
@@ -8,6 +9,8 @@ which merged, P0/P1 fixes merging far more often than the rest. The store keeps 
 never in DATA_DIR."""
 
 import asyncio
+import copy
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -205,7 +208,7 @@ def test_empty_class_isnt_taken(github):
 
 def test_openclaw_like_takes_only_severe_bugs_when_it_matters(github):
     """openclaw, 11-28: P0/P1 fixes merge for outsiders about half the time, everything else about a quarter. A repo that
-    matters (Target or Prioritized) takes the classes at 40%: critical and high bugs only. Anywhere else (80%) nothing."""
+    matters (Target or Prioritized) takes severe bugs at 50%: critical and high bugs only. Anywhere else (80%) nothing."""
     nodes = []
     index = 0
     for each in range(20):
@@ -385,17 +388,100 @@ def test_busy_people_count_once_in_each_class(github):
 
 
 def test_where_it_matters_only_severe_bugs_get_the_lower_bar(github):
-    """openclaw, 11-28 live: high bugs merge 50%, polish (low bugs) 57%, normal bugs 31%. In a repo that matters the 40%
+    """openclaw, 11-28 live: high bugs merge 55%, polish (low bugs) 57%, normal bugs 31%. In a repo that matters the 50%
     bar is for severe bugs only (the user: "P1 only"), so polish isn't taken; P0s, too few to have a chance of their
     own, go with the P1s."""
     nodes = []
     for each in range(40):
-        nodes.append(pr(f"h{each}", "break login", 20, merged_after_hours=10 if each < 20 else None, closed_after_hours=None if each < 20 else 40))
+        nodes.append(pr(f"h{each}", "break login", 20, merged_after_hours=10 if each < 22 else None, closed_after_hours=None if each < 22 else 40))
         nodes.append(pr(f"l{each}", "polish label", 20, merged_after_hours=10 if each < 23 else None, closed_after_hours=None if each < 23 else 40))
         nodes.append(pr(f"n{each}", "fix thing", 20, merged_after_hours=10 if each < 12 else None, closed_after_hours=None if each < 12 else 40))
     nodes.append(pr("c0", "crash once", 20, merged_after_hours=10))
     github["nodes"] = nodes
     strategy = make(github, matters=True)
-    assert strategy["classes"]["low bug"]["chance"] > 0.5
+    assert strategy["classes"]["high bug"]["chance"] >= MATTER_BAR
+    assert 0.5 < strategy["classes"]["low bug"]["chance"] < 0.7
     assert strategy["classes"]["critical bug"]["chance"] is None
     assert strategy["take"] == ["critical bug", "high bug"]
+
+
+def test_where_it_matters_severe_bugs_need_half_and_the_rest_70(github):
+    """In a repo that matters, severe bugs are taken from 50% and not below (the user, 11-29: never a kind where most
+    outsiders' PRs get closed, even there), and any other kind from 70%: we go deep there, features too. Anywhere else
+    every kind needs 80%."""
+    strategy = {
+        "overall": {"chance": 0.5, "prs": 40, "merged": 20, "authors": 20, "ours": 0},
+        "classes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name in repo_strategy.CLASSES},
+        "sizes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name, top in repo_strategy.SIZES},
+    }
+    strategy["classes"]["critical bug"]["chance"] = 0.45
+    strategy["classes"]["high bug"]["chance"] = 0.45
+    strategy["classes"]["feature"]["chance"] = 0.65
+    repo_strategy.decide(strategy, True)
+    assert strategy["take"] == []
+    strategy["classes"]["critical bug"]["chance"] = 0.55
+    strategy["classes"]["high bug"]["chance"] = 0.55
+    strategy["classes"]["feature"]["chance"] = 0.72
+    repo_strategy.decide(strategy, True)
+    assert strategy["bar"] == MATTER_BAR
+    assert strategy["take"] == ["critical bug", "high bug", "feature"]
+    # Not a repo that matters: 80% for every kind.
+    repo_strategy.decide(strategy, False)
+    assert strategy["bar"] == BAR
+    assert strategy["take"] == []
+    strategy["classes"]["feature"]["chance"] = 0.82
+    repo_strategy.decide(strategy, False)
+    assert strategy["take"] == ["feature"]
+
+
+def test_critical_bugs_go_with_high_bugs(github):
+    """Too few critical bugs to have a chance of their own: they are taken when high bugs are, and not when they
+    aren't."""
+    strategy = {
+        "overall": {"chance": 0.5, "prs": 40, "merged": 20, "authors": 20, "ours": 0},
+        "classes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name in repo_strategy.CLASSES},
+        "sizes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name, top in repo_strategy.SIZES},
+    }
+    strategy["classes"]["high bug"]["chance"] = 0.55
+    repo_strategy.decide(strategy, True)
+    assert strategy["take"] == ["critical bug", "high bug"]
+    repo_strategy.decide(strategy, False)
+    assert strategy["take"] == []
+
+
+def test_loading_the_store_takes_by_the_rules_of_now(github, tmp_path):
+    """Strategies on disk get the rules of now when the store loads, without being made again (11-29): a Prioritized
+    repo whose features merge 72% takes them and drops its high bugs at 45%. Each whose take
+    changed no longer matches its notes, so it is due and gets made again in its turn; one whose take didn't isn't."""
+    made_at = datetime.now(UTC).isoformat()
+    deep = {
+        "made_at": made_at,
+        "version": repo_strategy.STRATEGY_VERSION,
+        "overall": {"chance": 0.5, "prs": 40, "merged": 20, "authors": 20, "ours": 0},
+        "classes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name in repo_strategy.CLASSES},
+        "sizes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name, top in repo_strategy.SIZES},
+        "matters": True,
+        "bar": 0.4,
+        "take": ["high bug"],
+        "notes_take": ["high bug"],
+        "max_lines": None,
+        "error": None,
+    }
+    deep["classes"]["high bug"]["chance"] = 0.45
+    deep["classes"]["feature"]["chance"] = 0.72
+    steady = copy.deepcopy(deep)
+    steady["matters"] = False
+    steady["bar"] = BAR
+    steady["classes"]["high bug"]["chance"] = 0.9
+    steady["classes"]["feature"]["chance"] = None
+    steady["take"] = ["critical bug", "high bug"]
+    steady["notes_take"] = ["critical bug", "high bug"]
+    failed = {"made_at": made_at, "version": repo_strategy.STRATEGY_VERSION, "error": "GitHub failed"}
+    everything = {"org/deep": deep, "org/steady": steady, "org/failed": failed}
+    (tmp_path / "repo_strategy.json").write_text(json.dumps(everything))
+    store = RepoStrategies()
+    assert store.get("org/deep")["take"] == ["feature"]
+    assert store.due("org/deep")
+    assert store.get("org/steady")["take"] == ["critical bug", "high bug"]
+    assert not store.due("org/steady")
+    assert store.get("org/failed") is None
