@@ -1,10 +1,11 @@
 """Fix all (github_searcher/problem_fixes.py): what a run keeps when it fails or is cut off, the items it closes instead
-of trying again, when a run starts by itself (due), what Claude Code is asked to judge (real feedback), the scope its
-fixes must keep to, its push to main (never forced), and the release it makes (the next patch after the last release,
-and its notes).
+of trying again, when a run starts by itself (due), what Claude Code is asked to judge and answer (real feedback, next
+steps), the scope its fixes must keep to, its push to main (never forced), and the release it makes (the next patch
+after the last release, and its notes).
 
-Nothing here runs Claude Code, starts a VM or reaches GitHub: VMs are fakes, GitHub is an httpx.MockTransport, the scope
-is checked in a git repo made in pytest's temporary folder, and everything is kept there, never in DATA_DIR."""
+Nothing here runs Claude Code, starts a VM or reaches GitHub: VMs are fakes, Incus is never called, GitHub is an
+httpx.MockTransport, the scope is checked in a git repo made in pytest's temporary folder, and everything is kept
+there, never in DATA_DIR."""
 
 import json
 import subprocess
@@ -15,7 +16,7 @@ import httpx
 import pytest
 
 from github_searcher import problem_fixes
-from github_searcher.problem_fixes import FAILED_WAIT_HOURS, FIX_AT, LOCKED, MAX_TRIES, PROMPT, PUSH, FixError, ProblemFixes
+from github_searcher.problem_fixes import ANSWER, FAILED_WAIT_HOURS, FIX_AT, LOCKED, MAX_TRIES, PROMPT, PUSH, FixError, ProblemFixes
 from sandbox.vms import FIX_VM, VMsError
 
 
@@ -269,6 +270,14 @@ def test_closed_items_do_not_count(fixes):
     assert not fixes.due()
 
 
+def test_a_run_starts_with_no_next_steps(fixes):
+    fixes.problems = FakeProblems([{"id": "prb_000000", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None}])
+    fixes.fix = lambda run, open_problems: None
+    fixes.run()
+
+    assert fixes.data["runs"][0]["next_steps"] == []
+
+
 def test_the_prompt_names_what_may_never_change_and_the_tries():
     text = PROMPT.format(locked=", ".join(LOCKED), tries=MAX_TRIES)
 
@@ -277,13 +286,16 @@ def test_the_prompt_names_what_may_never_change_and_the_tries():
     assert f"after {MAX_TRIES} runs it is closed too" in text
 
 
-def test_the_prompt_asks_to_act_only_on_real_feedback():
+def test_the_prompt_asks_to_act_only_on_real_feedback_and_for_next_steps():
     text = PROMPT.format(locked=", ".join(LOCKED), tries=MAX_TRIES)
 
     assert "First judge each item: is it real feedback?" in text
     assert 'put it in no_change with why "same as prb_x"' in text
     assert "something outside Seraph: a GitHub outage, a maintainer's own choice, the host computer" in text
     assert "Items that aren't real feedback go in no_change with why, and get no code change" in text
+    assert "Then the next steps (next_steps)" in text
+    assert "Never restate a fixed item." in text
+    assert "next_steps" in ANSWER["required"]
 
 
 def git(repo, *args):
@@ -354,6 +366,82 @@ def test_a_fix_for_only_the_repo_of_the_report_is_out_of_scope(fixes, clone):
     why = fixes.out_of_scope(base, ["pallets/click#812"])
 
     assert why == "they name pallets/click outside tests/: a fix is for every case of its kind, not one repo."
+
+
+class FakeAccount:
+    def load(self):
+        return {"token": "gho_test", "login": "someone", "id": 1, "name": "Someone"}
+
+
+class EndedVM:
+    """The VM's commands: Claude Code has ended (exit 0) with this answer, and left nothing uncommitted."""
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def exec_root(self, command, timeout):
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def exec(self, command, timeout, input=None):
+        stdout = ""
+        if command == "cat ~/fix/exit":
+            stdout = "0\n"
+        if command.startswith("tail -n 20 "):
+            stdout = json.dumps({"type": "result", "is_error": False, "structured_output": self.answer}) + "\n"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+
+class EndedRecord:
+    status = "running"
+    incus_name = "seraph"
+
+    def __init__(self, answer):
+        self.vm = EndedVM(answer)
+
+
+class EndedVMs:
+    """Seraph's VM, running, where Claude Code has ended with this answer."""
+
+    def __init__(self, answer):
+        self.record = EndedRecord(answer)
+
+    def get(self, name):
+        return self.record
+
+
+def test_next_steps_keep_only_the_ids_the_run_was_given(fixes, clone, tmp_path, monkeypatch):
+    item = {"id": "prb_given1", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None}
+    step = "Add a second Claude token in Settings, Secrets, so one usage limit doesn't stop every agent."
+    answer = {
+        "fixed": [],
+        "no_change": [{"id": "prb_given1", "why": "Only the user can add a Claude token."}],
+        "not_fixed": [],
+        "next_steps": [{"step": step, "ids": ["prb_given1", "prb_unknown"]}, {"step": "Look at an item it wasn't given.", "ids": ["prb_unknown"]}],
+    }
+    real_run = subprocess.run
+
+    # Incus is never called: no bundle comes back from the VM, so there are no commits.
+    def run(command, **kwargs):
+        if command[0] == "incus":
+            return subprocess.CompletedProcess(command, 1, b"", b"")
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(problem_fixes.subprocess, "run", run)
+    monkeypatch.setattr(problem_fixes, "GATE", [])
+    monkeypatch.setattr(problem_fixes, "WAIT_SECONDS", 0)
+    monkeypatch.setattr(problem_fixes, "VM_FILES_DIR", tmp_path / "fixer-vm")
+    fixes.problems = FakeProblems([item])
+    fixes.github_account = FakeAccount()
+    fixes.vms = EndedVMs(answer)
+    fixes.release = lambda client: None
+    record = {"base": git(clone, "rev-parse", "HEAD"), "claude_at": datetime.now(UTC).isoformat(), "error": "", "output": ""}
+
+    fixes.finish(record, [item])
+
+    assert record["next_steps"] == [{"step": step, "ids": ["prb_given1"]}]
+    assert record["no_change"] == [{"id": "prb_given1", "why": "Only the user can add a Claude token."}]
+    assert record["error"] == ""
+    assert fixes.problems.closed == ["prb_given1"]
 
 
 def github(latest, titles, made):
