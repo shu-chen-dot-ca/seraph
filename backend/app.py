@@ -143,6 +143,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(keep_alive(issues_api.keep_facts)),
         asyncio.create_task(keep_alive(issues_api.keep_tags)),
         asyncio.create_task(keep_alive(issues_api.keep_new_tags)),
+        asyncio.create_task(keep_alive(repo_automation_api.keep_strategies)),
         asyncio.create_task(keep_alive(repo_automation_api.keep_adding)),
         asyncio.create_task(keep_alive(repo_automation_api.keep_catalog)),
         asyncio.create_task(keep_alive(repo_automation_api.keep_drafts)),

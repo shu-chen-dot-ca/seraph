@@ -1009,14 +1009,14 @@ def get_tracked_issues(owner: str, repo: str) -> dict:
 
 
 # Every open issue of a repo, newest first, 100 a page (a click on a card on the Dashboard's Repository page, and Add
-# issues: backend/repo_automation_api.py).
+# issues: backend/repo_automation_api.py). $labels: only the issues with any of these labels (null: all).
 OPEN_ISSUES_QUERY = """
-query($owner: String!, $name: String!, $after: String) {
+query($owner: String!, $name: String!, $after: String, $labels: [String!], $size: Int!) {
   repository(owner: $owner, name: $name) {
-    issues(first: 100, after: $after, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+    issues(first: $size, after: $after, states: OPEN, labels: $labels, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number title body url createdAt updatedAt labels(first: 10) { nodes { name } } comments { totalCount }
+        number title body url createdAt updatedAt labels(first: 20) { nodes { name } } comments { totalCount }
         assignees { totalCount } closedByPullRequestsReferences(first: 1) { totalCount }
       }
     }
@@ -1025,20 +1025,30 @@ query($owner: String!, $name: String!, $after: String) {
 """
 
 
-def get_open_issues(owner: str, repo: str, since: str, limit: int) -> list[dict]:
+def get_open_issues(owner: str, repo: str, since: str, limit: int, labels: list[str] | None = None) -> list[dict]:
     # Never cached: Add issues wants them as they are now. The newest first, only those opened at since (GitHub's time
-    # format) or later, and limit at most: one request per 100 issues.
+    # format) or later, and limit at most: one request per 100 issues. labels: only the ones with any of them. A page
+    # GitHub finds too heavy (big repos, long descriptions: openclaw's labelled issues, 11-28) is asked again smaller
+    # (HISTORY_SIZES).
     nodes = []
     after = None
     while True:
-        response = BALANCER.request(
-            "POST",
-            "https://api.github.com/graphql",
-            json={"query": OPEN_ISSUES_QUERY, "variables": {"owner": owner, "name": repo, "after": after}},
-            timeout=60,
-        )
-        response.raise_for_status()
-        data = response.json()
+        for attempt, size in enumerate(HISTORY_SIZES):
+            last = attempt == len(HISTORY_SIZES) - 1
+            variables = {"owner": owner, "name": repo, "after": after, "labels": labels, "size": size}
+            response = BALANCER.request("POST", "https://api.github.com/graphql", json={"query": OPEN_ISSUES_QUERY, "variables": variables}, timeout=60)
+            if response.status_code in TIMEOUT_STATUSES and not last:
+                continue
+            response.raise_for_status()
+            try:
+                data = response.json()
+            except ValueError:
+                if not last:
+                    continue
+                raise
+            if data.get("errors") and not last and any(words in data["errors"][0]["message"].lower() for words in TOO_HEAVY):
+                continue
+            break
         if data.get("errors"):
             raise ValueError(data["errors"][0]["message"])
         if data["data"]["repository"] is None:

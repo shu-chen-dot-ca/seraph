@@ -60,6 +60,16 @@ automation (TARGET_LEVELS; the Automation's new_repos when it has no settings ye
 cards is read like any other within ADD_CHECK_SECONDS. Its newcomer verdict doesn't keep it out either (below), nor its
 other numbers its issues' merge (issue_tags.py): only its AI policy does.
 
+Every repo's strategy (github_searcher/repo_strategy.py) decides which of its issues may be worked at all: only the
+kinds of issue (critical, high, normal or low bugs, features, docs) whose PRs from outsiders get merged there at least
+80% of the time, or 40% in a repo that matters (Target or Prioritized), and not bigger than the sizes that get merged
+there. keep_strategies() makes them, the repos that matter first, and again weekly. A repo with no strategy yet, or
+whose strategy takes no kind, isn't scanned. A repo that matters isn't held to its column's Issues to scan (MATTER_SCAN
+at least) and also reads every open issue with one of its strategy's issue_labels (its P0/P1, say) opened within
+LABEL_SCAN_DAYS. Issues with one of the strategy's skip_labels, or with a priority label (PRIORITY) that isn't among its
+issue_labels, are skipped before any look; the looks are told the strategy (strategy_text), and an issue read in full
+of a kind the strategy doesn't take isn't added.
+
 keep_adding() runs in the background, every ADD_CHECK_SECONDS. For each repo in Repos (not archived, not one that
 doesn't take AI-made contributions: AI policy no_ai, repo_signals.py, not one closed to outside contributors: its
 newcomer verdict (written rules only), whose issues are all No outside PRs, unless it is in Target or merged a PR of
@@ -76,14 +86,14 @@ still puts it in Catalog: backend/issues_api.py add_to_catalog); one taken off w
 assigned to someone, with an open pull request that closes it, or with one of SKIP_LABELS. The rest are scanned, the
 cheapest look first, so few are read in full (a full read costs about a hundred title reads):
 1. Titles: Haiku reads the titles (and labels), TITLES_PER_RUN in one run, and keeps the ones worth a closer look: easy
-   ones in Catalog, easy or medium in Target and Contributed, any size in Prioritized (its Issue levels, above).
+   or medium ones, any size in Prioritized (its Issue levels, above), of the kinds its strategy takes.
 2. Starts: Sonnet reads the ones the titles kept, with START_CHARS of each description and its number of comments,
    STARTS_PER_RUN in one run, and keeps the ones worth reading in full.
 3. Full read: what passed both is tagged (issue_tags.py), the newest FULL_READS of the repo a round, the rest in the
    next rounds.
-Each look is made once per title and levels (SCANS_FILE, by issue: the basis and each look's answer; a failed run
-leaves its issues for the next round), so a repo that moves to a column with other levels is scanned
-again. One read in full before and unchanged on GitHub since skips the scan. The ones read in full whose complexity is
+Each look is made once per title, levels and strategy (SCANS_FILE, by issue: the basis and each look's answer; a failed
+run leaves its issues for the next round), so a repo that moves to a column with other levels, or gets a new strategy,
+is scanned again. One read in full before (its severity too) and unchanged on GitHub since skips the scan. The ones read in full whose complexity is
 among the repo's Issue levels (one out of scope has none) go into the Issues list, on the board's Open column, as read
 then, so the Issues board doesn't read them again at once; one tagged in an earlier round is read again from fresh as
 it comes in (keep_new_tags in backend/issues_api.py). Then the board's own rules (Remove automatically) decide on it.
@@ -96,12 +106,16 @@ the current rules and since it came in, however long ago (an agent reads them ag
 take_from_catalog in backend/issues_api.py).
 - Claimed: someone else is on it, or it is already fixed (status assigned or fixed, issue_tags.py). It leaves the Issues
   list at once, from Open and Catalog alike.
+- Not of a kind its repo's strategy takes (repo_strategy.py), or bigger than what gets merged there: it waits on Open
+  (one in Catalog goes back there), as a later strategy may take it. While the repo has no strategy yet, or the
+  issue's severity isn't read yet (a tag from before it: keep_tags in backend/issues_api.py reads it again), it waits.
 - Filtered out: on Open, not tagged free with merge likely, or its complexity isn't among the repo's issue levels. It
   leaves the Issues list at once.
 - The rest on Open: Claude reads them, up to PER_RUN of one repo in one run with no tools (claude_judge.py), with
-  DEFAULT_RULES and the repo's instructions on top, and picks which to take. The picked ones go to the end of Catalog,
-  the others leave the Issues list. Each issue is asked about once per basis (the instructions, the levels and its last
-  change on GitHub), kept in PICKED_FILE: one you move back from Catalog to Open stays there until one of those changes.
+  DEFAULT_RULES, the repo's instructions and its strategy on top, and picks which to take. The picked ones go to the
+  end of Catalog, the best chance first, the others leave the Issues list. Each issue is asked about once per basis
+  (the instructions, the levels, its last change on GitHub and the strategy), kept in PICKED_FILE: one you move back
+  from Catalog to Open stays there until one of those changes.
 What leaves goes as one undo step on the Issues page; Add issues never adds it again (Add in the repo's pop-up on the
 Repository page still does). A failed run is tried again next round.
 """
@@ -110,6 +124,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import re
 import time
 import traceback
 from datetime import UTC, datetime, timedelta
@@ -117,7 +132,8 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from backend.issues_api import AUTOMATION_VERSION, DASHBOARD_AUTOMATION_FILE, HELD, TAGGED
-from backend.shared import agents, explore, github_account, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, problems, repo_signals, repos
+from backend.shared import agents, explore, github_account, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, problems, repo_signals, repo_strategies, repos
+from github_searcher import repo_strategy
 from github_searcher.claude_judge import JudgeError, judge
 from github_searcher.claude_models import MODELS
 from github_searcher.github_account import SendError
@@ -153,10 +169,25 @@ TARGET_LEVELS = ["add_issues", "queue_issues", "take_issues", "questions", "comm
 # in one Sonnet run with START_CHARS of each description; FULL_READS full reads (issue_tags.py) of a repo a round.
 SCAN_DAYS = 14
 MAX_SCAN = 300
+# A repo that matters (in Target or Prioritized: repo_strategy.py) isn't held to a column's Issues to scan: its newest
+# MATTER_SCAN at least, and every open issue with one of its strategy's issue_labels (its P0/P1 and the like) opened
+# within LABEL_SCAN_DAYS, LABEL_SCAN at most.
+MATTER_SCAN = 1000
+LABEL_SCAN_DAYS = 30
+LABEL_SCAN = 1000
+# A maintainers' priority label ("P2", "priority: low", "sev3"): one that isn't among the strategy's issue_labels says
+# the issue is of a kind we don't take there, before any Claude look.
+PRIORITY = re.compile(r"^(p[0-4]|sev[0-4]|(priority|prio|severity)\b.*)$", re.IGNORECASE)
+# Strategies (repo_strategy.py) made at the same time, and how often keep_strategies looks for ones due.
+STRATEGIES_AT_ONCE = 3
+STRATEGY_CHECK_SECONDS = 5 * 60
+STRATEGY_NEXT_SECONDS = 10
 TITLES_PER_RUN = 200
 STARTS_PER_RUN = 30
 START_CHARS = 1500
 FULL_READS = 10
+# A repo that matters reads more in full a round: its labelled issues bring many at once.
+MATTER_FULL_READS = 30
 # How many repos Add issues scans at the same time.
 SCAN_AT_ONCE = 4
 # Labels (in part, without case) that say an issue is no work for us.
@@ -345,6 +376,78 @@ if ADDED_FILE.is_file():
     SCANNED = json.loads(ADDED_FILE.read_text()).get("scanned", {})
 
 
+async def keep_strategies() -> None:
+    """Runs as long as the backend: makes each repo's strategy (repo_strategy.py), and again once it is REFRESH_DAYS
+    old, STRATEGIES_AT_ONCE at a time. The repos that matter first (Target and Prioritized), then the ones that merged a
+    PR of ours, then the ones with issues on the board, then the rest; never an archived or removed one. A repo that
+    moved into or out of Target or Prioritized gets its bar at once."""
+    while True:
+        worked = False
+        try:
+            worked = await make_strategies()
+        except Exception:
+            # GitHub, Claude or a file failed: the next round tries again.
+            traceback.print_exc()
+        # One group a round, so a move into Target (its bar, its turn first) shows within a round; more due: soon.
+        if worked:
+            await asyncio.sleep(STRATEGY_NEXT_SECONDS)
+        else:
+            await asyncio.sleep(STRATEGY_CHECK_SECONDS)
+
+
+async def make_strategies() -> bool:
+    """The next STRATEGIES_AT_ONCE strategies due, in the order of keep_strategies. Whether there were any."""
+    skipped = [name.lower() for name in repos.archived()] + [name.lower() for name in repos.removed()]
+    matters = [name.lower() for name in repos.target()] + [name.lower() for name in repos.prioritized()]
+    for name in repo_strategies.all():
+        repo_strategies.set_matters(name, name in matters)
+    merged = [pr["repo"].lower() for pr in pr_tracking.summary()["items"] if pr["relation"] == "author" and pr["state"] == "merged"]
+    on_board = [item["repo"].lower() for item in issues.items()]
+    names = [item["full_name"] for item in repos.items() if item["full_name"].lower() not in skipped]
+    for name in repos.target():
+        if name.lower() not in [each.lower() for each in names] and name.lower() not in skipped:
+            names.append(name)
+    order = []
+    for name in names:
+        rank = 3
+        if name.lower() in on_board:
+            rank = 2
+        if name.lower() in merged:
+            rank = 1
+        if name.lower() in matters:
+            rank = 0
+        order.append((rank, name))
+    order.sort(key=lambda each: each[0])
+    due = [name for rank, name in order if repo_strategies.due(name)]
+    ours = [pr for pr in pr_tracking.summary()["items"] if pr["relation"] == "author"]
+    login = github_account.status().get("login") or ""
+
+    async def one(name: str) -> None:
+        mine = [pr for pr in ours if pr["repo"].lower() == name.lower()]
+        try:
+            strategy = await repo_strategy.make(name, name.lower() in matters, mine, login)
+        except Exception as error:
+            # The last good one stays (repo_strategy.py fail).
+            print(f"[strategy] {name}: {error}")
+            repo_strategies.fail(name, str(error))
+            return
+        repo_strategies.put(name, strategy)
+
+    await asyncio.gather(*[one(name) for name in due[:STRATEGIES_AT_ONCE]])
+    return len(due) > 0
+
+
+def strategy_text(strategy: dict) -> str:
+    """What the looks and the Catalog pick are told of a repo's strategy."""
+    take = ", ".join(strategy["take"]) or "none"
+    avoid = "; ".join(strategy["avoid"]) or "nothing in particular"
+    return (
+        f"What gets an outsider's PR merged there, from its history: {strategy['summary']}\n"
+        f"We only take these kinds of issues there (each merges for outsiders at least {100 * strategy['bar']:.0f}% of "
+        f"the time): {take}. {strategy['focus']}\nAvoid: {avoid}"
+    )
+
+
 async def keep_adding() -> None:
     """Runs as long as the backend: puts the repos' open issues that match their Issue levels in the Issues list, each
     once (see the top of this file)."""
@@ -430,6 +533,12 @@ async def add_issues() -> None:
             skipped.append(name.lower())
     # Nor one at its Open PRs at once: its issues can't be taken now.
     skipped += HELD["repos"]
+    # Nor one without a strategy yet (keep_strategies makes it first), nor one whose strategy takes no kind of issue: no
+    # issue there makes the bar (repo_strategy.py).
+    for item in repos.items():
+        strategy = repo_strategies.get(item["full_name"])
+        if strategy is None or not strategy["take"]:
+            skipped.append(item["full_name"].lower())
     names = [item["full_name"] for item in repos.items() if item["full_name"].lower() not in skipped]
     # Column by column, as the Repositories page has them (agents.repo_columns, backend/issues_api.py): Prioritized,
     # Target, Contributed, then Catalog. None of Removed: no new work there. One the columns don't have yet (just put in
@@ -468,15 +577,32 @@ async def add_issues() -> None:
     # One repo's scan. SCAN_AT_ONCE run at the same time (below), sharing the lists and files above.
     async def scan(name: str) -> None:
         rules = by_name[name.lower()]
+        strategy = repo_strategies.get(name)
         # Set first: a repo GitHub fails on is tried again after ADD_REFRESH_SECONDS, not every round.
         read_at[name] = time.time()
-        # Its column's Issues to scan on the Repositories page (its ⚙; backend/issues_api.py works out the column).
+        # Its strategy went meanwhile (a new one being made): the next round.
+        if strategy is None:
+            return
+        # Its column's Issues to scan on the Repositories page (its ⚙; backend/issues_api.py works out the column). A
+        # repo that matters isn't held to it, and its strategy's labels bring older issues of the kinds it takes too.
         column = agents.repo_columns.get(name.lower(), "catalog")
         max_scan = (column_settings.get(column) or {}).get("max_scan", MAX_SCAN)
+        if strategy["matters"]:
+            max_scan = max(max_scan, MATTER_SCAN)
         try:
             nodes = await asyncio.to_thread(get_open_issues, name.split("/")[0], name.split("/")[1], since, max_scan)
         except (httpx.HTTPError, ValueError):
             return
+        # The labelled ones besides; GitHub failing on them leaves the newest ones to go on with.
+        if strategy["matters"] and strategy["issue_labels"]:
+            labelled_since = (datetime.now(UTC) - timedelta(days=LABEL_SCAN_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            try:
+                labelled = await asyncio.to_thread(get_open_issues, name.split("/")[0], name.split("/")[1], labelled_since, LABEL_SCAN, strategy["issue_labels"])
+            except (httpx.HTTPError, ValueError) as error:
+                print(f"[add issues] {name}: could not read its labelled issues: {error}")
+                labelled = []
+            numbers = set(node["number"] for node in nodes)
+            nodes += [node for node in labelled if node["number"] not in numbers]
         # Tags of its issues not read any more (closed, or older than the newest it reads) go (issue_tags.py): only the
         # Issues list's stay. So do their scans.
         issue_tags.forget_closed(name, [f"{name}#{node['number']}" for node in nodes], list(listed))
@@ -484,16 +610,22 @@ async def add_issues() -> None:
         ids = [f"{name}#{node['number']}" for node in nodes]
         for key in [key for key in scans if key.startswith(name + "#") and key not in ids]:
             del scans[key]
-        # Its Issue levels, by its column (see the top of this file).
+        # Its Issue levels, by its column (see the top of this file). Medium everywhere: whether a PR gets merged is
+        # the strategy's to say, by the issue's kind.
         levels = rules.get("levels_first", ["easy"])
         if column == "prioritized":
             levels = rules["levels"]
-        elif column in ["target", "contributed"] and "medium" not in levels:
+        elif "medium" not in levels:
             levels = levels + ["medium"]
+        skip_labels = [label.lower() for label in strategy["skip_labels"]]
+        issue_labels = [label.lower() for label in strategy["issue_labels"]]
+        # The strategy goes into each look's basis: a new strategy looks again.
+        looks_for = [sorted(levels), strategy["take"], strategy["focus"]]
 
         # Not added before, nor assigned, nor with an open pull request that closes it, nor labelled as no work
-        # (SKIP_LABELS). One read in full that hasn't changed since needs no new look; the others are scanned, each
-        # step once per title and levels.
+        # (SKIP_LABELS, the strategy's skip_labels, or a priority label of a kind the strategy doesn't take). One read
+        # in full (severity too) that hasn't changed since needs no new look; the others are scanned, each step once per
+        # title and what it looks for.
         waiting = []
         scanning = []
         for node in nodes:
@@ -508,22 +640,30 @@ async def add_issues() -> None:
             labels = " ".join(label["name"].lower() for label in node["labels"]["nodes"])
             if any(word in labels for word in SKIP_LABELS):
                 continue
+            names_of = [label["name"].lower() for label in node["labels"]["nodes"]]
+            if any(label in skip_labels for label in names_of):
+                continue
+            # Only when the strategy names the priorities it takes (P0, P1): a strategy naming only kinds (bug) says
+            # nothing of priorities.
+            named = [label for label in issue_labels if PRIORITY.search(label)]
+            priorities = [label for label in names_of if PRIORITY.search(label)]
+            if named and priorities and not [label for label in priorities if label in named]:
+                continue
             tag = tags.get(issue_id)
-            if tag is not None and tag["updated_at"] == node["updatedAt"]:
+            if tag is not None and tag["updated_at"] == node["updatedAt"] and "severity" in tag:
                 waiting.append(node)
                 continue
             scanning.append(node)
-            basis = hashlib.sha256(json.dumps([node["title"], sorted(levels)]).encode()).hexdigest()[:16]
+            basis = hashlib.sha256(json.dumps([node["title"], looks_for]).encode()).hexdigest()[:16]
             if (scans.get(issue_id) or {}).get("basis") != basis:
                 scans[issue_id] = {"basis": basis, "title": None, "start": None}
 
-        # What the scan's two looks are for: its Issue levels.
-        wanted = "small, self-contained fixes a first-time contributor can finish and prove: clear bugs, wrong docs or messages, small UI fixes"
-        if "medium" in levels:
-            wanted = "well-defined bugs and small improvements, easy or medium, that one pull request can fix"
+        # What the scan's two looks are for: its Issue levels, and the kinds of issues its strategy takes.
+        wanted = "well-defined bugs and small improvements, easy or medium, that one pull request can fix"
         if "hard" in levels:
             wanted = "well-defined bugs and improvements of any size, easy, medium or hard, that one pull request can fix"
-        rules_text = f"Rules: {DEFAULT_RULES} What they exclude, in their own words: {explore.profile['exclude'] or 'nothing'}"
+        wanted += f", of the kinds we take there: {', '.join(strategy['take'])}. {strategy['focus']}"
+        rules_text = f"Rules: {DEFAULT_RULES} What they exclude, in their own words: {explore.profile['exclude'] or 'nothing'}\n\n{strategy_text(strategy)}"
 
         # Its titles alone (Haiku), TITLES_PER_RUN in one run. A failed run leaves its issues for the next round.
         unread = [node for node in scanning if scans[f"{name}#{node['number']}"]["title"] is None]
@@ -580,7 +720,10 @@ async def add_issues() -> None:
 
         # What passed both is read in full (issue_tags.py), the newest FULL_READS a round; the rest in the next rounds.
         passed = [node for node in scanning if scans[f"{name}#{node['number']}"]["start"] is True]
-        todo = [f"{name}#{node['number']}" for node in passed][:FULL_READS]
+        full_reads = FULL_READS
+        if strategy["matters"]:
+            full_reads = MATTER_FULL_READS
+        todo = [f"{name}#{node['number']}" for node in passed][:full_reads]
         if todo:
             await issue_tags.tag(todo)
         tags = issue_tags.all()
@@ -594,6 +737,9 @@ async def add_issues() -> None:
             if tag is None or tag["updated_at"] != node["updatedAt"]:
                 continue
             if tag.get("merge") == "out of scope" or tag.get("complexity") not in levels:
+                continue
+            # Of a kind the strategy doesn't take, or bigger than the sizes that get merged there (repo_strategy.py).
+            if not repo_strategies.allows(name, tag.get("kind"), tag.get("severity"), tag.get("lines")):
                 continue
             # One just read comes in as read then, so keep_new_tags (backend/issues_api.py) doesn't read it again.
             added_at = datetime.now(UTC).isoformat()
@@ -671,9 +817,10 @@ async def pick_for_catalog() -> None:
         if action["kind"] == "issue":
             opened.append(f"{action['sent']['repo']}#{action['sent']['number']}".lower())
 
-    # What fits, by repo: (item, tag, basis); and what leaves the Issues list.
+    # What fits, by repo: (item, tag, basis); what leaves the Issues list; and what goes back from Catalog to Open.
     candidates = {}
     drop = []
+    unqueue = []
     for item in issues.items():
         rules = by_name.get(item["repo"].lower())
         tag = tags.get(item["id"])
@@ -698,6 +845,16 @@ async def pick_for_catalog() -> None:
         if tag["status"] in ["assigned", "fixed"]:
             drop.append(item["id"])
             continue
+        # Its repo's strategy (repo_strategy.py): none yet, or the issue's severity not read yet (a tag from before it:
+        # keep_tags in backend/issues_api.py reads it again), and it waits; of a kind the strategy doesn't take, or
+        # bigger than what gets merged there, and it waits on Open (out of Catalog), as the strategy may take it later.
+        strategy = repo_strategies.get(item["repo"])
+        if strategy is None or tag.get("kind") is None or (tag.get("kind") == "bug" and tag.get("severity") is None):
+            continue
+        if not repo_strategies.allows(item["repo"], tag.get("kind"), tag.get("severity"), tag.get("lines")):
+            if item["id"] in catalog:
+                unqueue.append(item["id"])
+            continue
         if item["id"] in catalog:
             continue
         # Filtered out: off the board.
@@ -706,35 +863,43 @@ async def pick_for_catalog() -> None:
         levels = rules.get("levels_first", ["easy"])
         if column == "prioritized":
             levels = rules["levels"]
-        elif column in ["target", "contributed"] and "medium" not in levels:
+        elif "medium" not in levels:
             levels = levels + ["medium"]
         if tag["status"] != "free" or tag.get("merge") != "likely" or tag.get("complexity") not in levels:
             drop.append(item["id"])
             continue
-        basis = hashlib.sha256(json.dumps([rules["instructions"], sorted(levels), tag["updated_at"]]).encode()).hexdigest()[:16]
+        basis = hashlib.sha256(json.dumps([rules["instructions"], sorted(levels), tag["updated_at"], strategy["take"], strategy["summary"]]).encode()).hexdigest()[:16]
         if picked.get(item["id"]) == basis:
             continue
         candidates.setdefault(item["repo"], []).append((item, tag, basis))
     if drop:
         issues.remove(drop)
+    if unqueue:
+        board = issues.board()
+        issues.set_board([issue_id for issue_id in board["catalog"] if issue_id not in unqueue], board["order"], board["held"])
 
     for repo, entries in candidates.items():
         rules = by_name[repo.lower()]
+        strategy = repo_strategies.get(repo)
+        if strategy is None:
+            continue
         for start in range(0, len(entries), PER_RUN):
             run = entries[start:start + PER_RUN]
             lines = []
             for item, tag, basis in run:
                 lines.append(
                     f"#{item['number']}: {tag.get('name') or item['title']} (GitHub title: {item['title']}; {tag.get('kind')}, "
-                    f"{tag.get('complexity')}, about {tag.get('lines')} lines). {tag['reason']}"
+                    f"{tag.get('severity')}, {tag.get('complexity')}, about {tag.get('lines')} lines). {tag['reason']}"
                 )
             instructions = rules["instructions"] or "None."
             prompt = (
                 f"Below are open issues of the GitHub project {repo}. We fix issues of outside projects with our own agents, "
-                "and these already passed our checks: nobody else is on them, and a pull request from us would likely get "
-                "merged. Pick which ones our agents should take on now.\n\n"
+                "and these already passed our checks: nobody else is on them, they are of the kinds that get outsiders' "
+                "pull requests merged there, and a pull request from us would likely get merged. Pick which ones our agents "
+                "should take on now: what matters most is that our pull request gets merged.\n\n"
                 f"Rules: {DEFAULT_RULES} What they exclude, in their own words: {explore.profile['exclude'] or 'nothing'}\n"
                 f"The user's instructions for this repo, on top of the rules: {instructions}\n\n"
+                f"{strategy_text(strategy)}\n\n"
                 "Answer take true or false for every issue, by its number.\n\n" + "\n".join(lines)
             )
             answer = await judge(prompt, SCHEMA, "medium", "catalog_picks")
@@ -750,8 +915,11 @@ async def pick_for_catalog() -> None:
                 if item["number"] in answered and item["number"] not in take:
                     declined.append(item["id"])
             PICKED_FILE.write_text(json.dumps(picked, indent=2))
-            # The board as it is now: the user may have moved cards while Claude read.
+            # The board as it is now: the user may have moved cards while Claude read. The best chance first
+            # (repo_strategy.py): agents take Catalog from the top within a column.
             board = issues.board()
+            chances = {item["id"]: repo_strategies.chance(repo, tag.get("kind"), tag.get("severity")) or 0 for item, tag, basis in run}
+            new.sort(key=lambda issue_id: -chances.get(issue_id, 0))
             added = [issue_id for issue_id in new if issue_id not in board["catalog"]]
             if added:
                 issues.set_board(board["catalog"] + added, board["order"], board["held"])
