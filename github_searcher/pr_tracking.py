@@ -21,7 +21,8 @@ It keeps, in DATA_DIR/pr_tracking.json, by "owner/name#number", each PR in "prs"
      "review": "approved" | "changes_requested" | "commented" | "none",
      "reviewers": [{"login", "state", "at", "role"}, ...] (each reviewer's latest review),
      "comments": int, "last_comment": {"login", "role", "at", "text"} | None,
-     "issues": [{"number", "title", "url", "state": "open" | "closed", "reason", "assignees"}, ...],
+     "issues": [{"number", "title", "url", "state": "open" | "closed", "reason", "assignees"}, ...] (the issues it
+     closes, then the ones it says it is related to that the app follows),
      "relation": "author" | "commented",
      "head": {"repo": "you/name", "branch", "sha"} | None, "base": the branch it goes into,
      "mergeable": "yes" | "conflicts" | "unknown",
@@ -782,6 +783,23 @@ class PRTracking:
                     "state": issue["state"].lower(),
                     "reason": reason,
                     "assignees": [person["login"] for person in issue["assignees"]["nodes"]],
+                })
+            # A PR that fixes only part of an issue says "Related to #n" (or "Related: #n") and doesn't close it, but it
+            # is still that issue's PR: its judgment reads the issue's newest comments and the jobs on it, so the rest of
+            # the issue stays work (openclaw#205767 sat at a partial-fix rating while #205202 got a lead to the rest).
+            # Only an issue the app follows (one we commented on), which has what the list needs.
+            for found in re.findall(r"\brelated(?: to)?:?\s+#(\d+)", pull["body"] or "", re.I):
+                with self.lock:
+                    followed = self.data["issues"].get(f"{repo}#{found}")
+                if followed is None or int(found) in [issue["number"] for issue in issues]:
+                    continue
+                issues.append({
+                    "number": int(found),
+                    "title": followed["title"],
+                    "url": followed["url"],
+                    "state": followed["state"],
+                    "reason": followed["reason"],
+                    "assignees": followed["assignees"],
                 })
 
             record = {
