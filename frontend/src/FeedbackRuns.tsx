@@ -1,8 +1,8 @@
 /*
 Feedback → Runs: Fix all's runs, newest first (github_searcher/problem_fixes.py). Each: when, how it went (fixed,
 released, or why not), the commits pushed, the items it closed with no change needed, the ones it left open and the ones
-it closed after too many tries, each with why. A run going on links to Seraph's VM, where its terminal shows what Claude
-Code does.
+it closed after too many tries, each with why, and the next steps those point to, each with the items behind it. A run
+going on links to Seraph's VM, where its terminal shows what Claude Code does.
 
 Only reads: FeedbackDialog.tsx asks for the runs and passes them in.
 */
@@ -20,6 +20,7 @@ export type Run = {
   no_change?: { id: string; why: string }[]; // closed with nothing to change in the app (not on runs from before)
   not_fixed: { id: string; why: string }[];
   given_up?: { id: string; why: string }[]; // closed after too many runs (not on runs from before)
+  next_steps?: { step: string; ids: string[] }[]; // what the items it didn't fix point to (not on runs from before)
   commits: string[];
   release: string | null;
   error: string;
@@ -90,6 +91,16 @@ export default function FeedbackRuns(props: { runs: Run[]; vm: string }) {
               {(run.given_up ?? []).map((each) => (
                 <div key={each.id}>
                   Closed {each.id}: {each.why}
+                </div>
+              ))}
+            </div>
+          )}
+          {(run.next_steps ?? []).length > 0 && (
+            <div className="space-y-0.5 pt-1">
+              <div className="text-xs font-medium text-muted-foreground">Next steps</div>
+              {(run.next_steps ?? []).map((each) => (
+                <div key={each.step}>
+                  {each.step} <span className="text-xs text-muted-foreground">{each.ids.join(", ")}</span>
                 </div>
               ))}
             </div>
