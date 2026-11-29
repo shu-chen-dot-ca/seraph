@@ -386,7 +386,7 @@ def set_internet(name: str, body: ToggleRequest) -> dict:
 
 @router.put("/vms/{name}/resources")
 def set_resources(name: str, body: ResourcesRequest) -> dict:
-    """CPU and memory; they only change while the VM is stopped."""
+    """CPU and memory, running or not. pending: some of it waits for the next start (sandbox/vms.py set_resources)."""
     try:
         record = vms.get(name)
     except VMsError as error:
@@ -397,7 +397,7 @@ def set_resources(name: str, body: ResourcesRequest) -> dict:
         raise HTTPException(status_code=409, detail=str(error))
     except VMError as error:
         raise HTTPException(status_code=500, detail=str(error))
-    return {}
+    return {"pending": record.pending_cpus is not None or record.pending_memory_gb is not None}
 
 
 @router.put("/vms/{name}/max_desktops")
