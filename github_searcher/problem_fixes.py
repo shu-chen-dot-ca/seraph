@@ -29,9 +29,9 @@ A run:
    it does (SHOW), to watch on the VM page. It judges each item first: only real feedback (something in Seraph whose
    change makes future work or merges better) gets a fix; a one-off, a duplicate, something outside Seraph (a GitHub
    outage, a maintainer's own choice, the host computer) or something fixed already gets no code change, so the app
-   isn't bent to one case. It answers which items it fixed, which need no change (closed at once, with why) and why
-   the others weren't fixed (ANSWER). Its commits come back here as a git bundle. The VM stops when the run ends,
-   however it ends.
+   isn't bent to one case. It answers which items it fixed, which need no change (closed at once, with why), why the
+   others weren't fixed, and the next steps those two point to, for you or a later run (ANSWER). Its commits come back
+   here as a git bundle. The VM stops when the run ends, however it ends.
 3. The commits must go on top of the clone's main, be Conventional Commits, leave nothing uncommitted, hold none of your
    secrets and keep to the scope (out_of_scope): nothing in LOCKED changed, no test deleted, no fewer tests, and no repo
    a feedback item was about named outside tests/ (a fix is for every case of its kind, not one repo). Then they go on
@@ -53,6 +53,8 @@ Kept in DATA_DIR/problem_fixes.json:
     Run: {"started_at", "ended_at" | None, "state": "running" | "done" | "failed",
           "problems": [ids given], "tried": [ids Claude Code answered for], "fixed": [ids closed],
           "no_change": [{"id", "why"}] (closed too), "not_fixed": [{"id", "why"}], "given_up": [{"id", "why"}] (closed),
+          "next_steps": [{"step": what to do, where and why, "ids": [the given ids behind it]}] ([] at the start; not
+          on runs from before),
           "commits": ["<sha> <title>"], "release": the tag released | None,
           "error": why it failed, or why the fixes were dropped | "", "output": the end of the failing step's output | "",
           "cost_usd": Claude Code's cost | None,
@@ -167,8 +169,16 @@ ANSWER = {
             "type": "array",
             "items": {"type": "object", "properties": {"id": {"type": "string"}, "why": {"type": "string"}}, "required": ["id", "why"]},
         },
+        "next_steps": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"step": {"type": "string"}, "ids": {"type": "array", "items": {"type": "string"}}},
+                "required": ["step", "ids"],
+            },
+        },
     },
-    "required": ["fixed", "no_change", "not_fixed"],
+    "required": ["fixed", "no_change", "not_fixed", "next_steps"],
 }
 PROMPT = """You are making Seraph better from its feedback, with nobody watching: nobody can answer a question or approve
 anything, so decide yourself. Build until it's working: run the tests, the build and the app as often as you need.
@@ -219,8 +229,13 @@ that isn't real feedback, or where nothing in the app could do better (a secret 
 goes in no_change with why: it is closed. One you can't fix safely now goes in not_fixed with why: it stays open, and
 after {tries} runs it is closed too.
 
-Answer with the ids of the items you fixed (fixed), the ones that need no change with why (no_change), and the others
-with why (not_fixed).
+Then the next steps (next_steps): what the no_change and not_fixed items point to that should still be done, by the
+user or a later run. Each is one plain imperative sentence that says what to do, where and why, concrete enough to act
+on without reading the items again, with the ids of the items behind it (one step for all the items that point to it).
+Never restate a fixed item. When there are none: [].
+
+Answer with the ids of the items you fixed (fixed), the ones that need no change with why (no_change), the others with
+why (not_fixed), and the next steps (next_steps).
 
 The feedback, newest first:
 """
@@ -378,6 +393,7 @@ class ProblemFixes:
             "no_change": [],
             "not_fixed": [],
             "given_up": given_up,
+            "next_steps": [],
             "commits": [],
             "release": None,
             "error": "",
@@ -652,6 +668,9 @@ class ProblemFixes:
                 # Nothing to change in the app: closed now, whatever happens to the fixes.
                 run["no_change"] = [each for each in answer["no_change"] if each["id"] in given]
                 self.problems.close([each["id"] for each in run["no_change"]])
+                # Only the ids it was given; a step left with none is dropped.
+                steps = [{"step": each["step"], "ids": [one for one in each["ids"] if one in given]} for each in answer.get("next_steps", [])]
+                run["next_steps"] = [each for each in steps if each["ids"]]
             else:
                 errors = vm.exec("tail -c 3000 ~/fix/claude.err", timeout=60).stdout
                 run["error"] = "Claude Code failed, so its fixes were dropped."
