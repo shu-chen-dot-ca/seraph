@@ -21,8 +21,11 @@ Its settings and what it did, in AUTOMATION_FILE (DATA_DIR/automation.json):
      "take_from": {"target", "prioritized", "contributed", "catalog": bool},
                                                     the Repositories page's column switches (below)
      "columns": {"target", "prioritized", "contributed", "catalog": {"max_open_per_repo": int | None,
-                 "model": "default" | "fable" | "opus" | "sonnet", "max_scan": int}}}
+                 "model": "default" | "fable" | "opus" | "sonnet", "max_scan": int}},
                                                     those columns' settings (below)
+     "repo_open_prs": {"owner/name": int, ...}}    a repo's own Open PRs (its ⋯ on the Repositories page), by name in
+                                                    lower case: it goes over its column's and every other limit of how
+                                                    many of our PRs may be open there at once
 
 The Explore dialog's Include and Exclude are not in it: they are Explore's profile's (DATA_DIR/explore_profile.json,
 explore.py), so they stay out of the code and out of git. summary() adds them.
@@ -170,6 +173,7 @@ SETTINGS = {
     "ai_policies": list(POLICY_ORDER),
     "take_from": {column: True for column in REPO_COLUMNS},
     "columns": {column: {"max_open_per_repo": None, "model": "default", "max_scan": MAX_SCAN} for column in REPO_COLUMNS},
+    "repo_open_prs": {},
 }
 EMPTY = {"on": False, "active_repos": MAX_ACTIVE, "take_new": True, "rules": RULES, "new_repos": AUTO_SETTINGS, "archived": {}, "closed": [], "run": None, "log": [], "labels": {}, **SETTINGS}
 
@@ -220,6 +224,12 @@ class ColumnRequest(BaseModel):
     max_open_per_repo: int | None
     model: str
     max_scan: int = MAX_SCAN
+
+
+class RepoOpenPRsRequest(BaseModel):
+    name: str
+    # None: its column's again.
+    max_open_per_repo: int | None
 
 
 def summary() -> dict:
@@ -302,6 +312,24 @@ async def put_column(body: ColumnRequest) -> dict:
     if body.max_scan < 1:
         raise HTTPException(status_code=400, detail="Issues to scan is at least 1.")
     automation["columns"][body.column] = {"max_open_per_repo": body.max_open_per_repo, "model": body.model, "max_scan": body.max_scan}
+    AUTOMATION_FILE.write_text(json.dumps(automation, indent=2))
+    AUTOMATION_VERSION["version"] += 1
+    return summary()
+
+
+@router.put("/automation/repo")
+async def put_repo_open_prs(body: RepoOpenPRsRequest) -> dict:
+    """A repo's own Open PRs on the Repositories page (its ⋯): how many of our PRs may be open there at once, over its
+    column's (see the top of this file). None: its column's again."""
+    if body.max_open_per_repo is not None and body.max_open_per_repo < 1:
+        raise HTTPException(status_code=400, detail="Open PRs is at least 1.")
+    if "/" not in body.name:
+        raise HTTPException(status_code=400, detail="A repository is owner/name.")
+    key = body.name.lower()
+    if body.max_open_per_repo is None:
+        automation["repo_open_prs"].pop(key, None)
+    else:
+        automation["repo_open_prs"][key] = body.max_open_per_repo
     AUTOMATION_FILE.write_text(json.dumps(automation, indent=2))
     AUTOMATION_VERSION["version"] += 1
     return summary()

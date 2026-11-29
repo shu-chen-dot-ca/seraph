@@ -86,10 +86,10 @@ Take new issues off on the Automation page (take_new in its file, backend/automa
 keep_catalog_agents from giving out Catalog's cards, ours too, until it is on again, but for those of repos in the
 Repositories page's Target column: a repo in Target always gets worked. The rest goes on. The same
 page's Open pull requests per repository (max_open_per_repo) lowers every repo's Open PRs at once to it (and a column's
-Open PRs per repository on the Repositories page, its ⚙, goes over both for its repos), its Open pull
-requests (max_open_prs) holds all repos together the same way (the same count, summed), and its AI policy (ai_policies)
-says which repos' cards may be taken: a repo whose policy isn't read yet counts as unclear, no_ai never goes, and ours
-go anyway.
+Open PRs per repository on the Repositories page, its ⚙, goes over both for its repos, and a repo's own Open PRs, its
+⋯ Settings, over all of them: repo_open_prs), its Open pull requests (max_open_prs) holds all repos together the same
+way (the same count, summed), and its AI policy (ai_policies) says which repos' cards may be taken: a repo whose policy
+isn't read yet counts as unclear, no_ai never goes, and ours go anyway.
 
 Only a card of a kind its repo's strategy takes is taken (github_searcher/repo_strategy.py): one whose PR has a high
 chance of a merge there; a repo with no strategy yet waits for it (ours go anyway). Within a column the best chance goes
@@ -788,6 +788,9 @@ def take_from_catalog() -> None:
         column_limit = (column_settings.get(column) or {}).get("max_open_per_repo")
         if column_limit is not None:
             limits[repo] = column_limit
+    # And the repo's own Open PRs (its ⋯ on the Repositories page, backend/automation_api.py) goes over all of them.
+    for repo, limit in automation.get("repo_open_prs", {}).items():
+        limits[repo.lower()] = limit
     HELD["repos"] = [repo for repo in taking if busy.get(repo, 0) >= limits.get(repo, 1)]
     # And its Open pull requests, all repos together: the same count, summed.
     total = sum(busy.values())

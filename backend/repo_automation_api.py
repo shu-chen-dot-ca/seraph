@@ -328,6 +328,10 @@ async def act_on_drafts() -> None:
         column_limit = (column_settings.get(agents.repo_columns.get(name, "")) or {}).get("max_open_per_repo")
         if column_limit is not None:
             limit = column_limit
+        # And the repo's own Open PRs (its ⋯ on the Repositories page) over all of them.
+        repo_limit = automation.get("repo_open_prs", {}).get(name)
+        if repo_limit is not None:
+            limit = repo_limit
         if send and new_pr and open_prs.get(name, 0) >= limit:
             send = False
         # The Automation page: Create pull requests is every new PR (also one made again in place of an old one), Reply
