@@ -1,6 +1,6 @@
 """Fix all (github_searcher/problem_fixes.py): what a run keeps when it fails or is cut off, the items it closes instead
-of trying again, the scope its fixes must keep to, its push to main (never forced), and the release it makes (the next
-patch after the last release, and its notes).
+of trying again, when a run starts by itself (due), the scope its fixes must keep to, its push to main (never forced),
+and the release it makes (the next patch after the last release, and its notes).
 
 Nothing here runs Claude Code, starts a VM or reaches GitHub: VMs are fakes, GitHub is an httpx.MockTransport, the scope
 is checked in a git repo made in pytest's temporary folder, and everything is kept there, never in DATA_DIR."""
@@ -8,12 +8,13 @@ is checked in a git repo made in pytest's temporary folder, and everything is ke
 import json
 import subprocess
 import threading
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from github_searcher import problem_fixes
-from github_searcher.problem_fixes import LOCKED, MAX_TRIES, PROMPT, PUSH, FixError, ProblemFixes
+from github_searcher.problem_fixes import FAILED_WAIT_HOURS, FIX_AT, LOCKED, MAX_TRIES, PROMPT, PUSH, FixError, ProblemFixes
 from sandbox.vms import FIX_VM, VMsError
 
 
@@ -172,6 +173,99 @@ def test_an_item_tried_fewer_times_is_given_again(fixes):
 
     assert given == ["prb_again1"]
     assert fixes.problems.closed == []
+
+
+def test_more_than_fix_at_untried_open_items_make_a_run_due(fixes):
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
+
+    assert fixes.due()
+
+
+def test_fix_at_untried_open_items_are_not_enough(fixes):
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT)])
+
+    assert not fixes.due()
+
+
+def test_no_run_is_due_while_one_runs(fixes):
+    now = datetime.now(UTC)
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
+    fixes.data["runs"] = [{"started_at": (now - timedelta(hours=1)).isoformat(), "ended_at": None, "state": "running", "error": ""}]
+
+    assert not fixes.due()
+
+
+def test_no_run_is_due_soon_after_one_failed(fixes):
+    now = datetime.now(UTC)
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
+    fixes.data["runs"] = [
+        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "failed", "error": "Sign in with GitHub first: Settings, Account."}
+    ]
+
+    assert not fixes.due()
+
+
+def test_a_run_is_due_again_once_failed_wait_hours_went_by(fixes):
+    now = datetime.now(UTC)
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
+    fixes.data["runs"] = [
+        {"started_at": (now - timedelta(hours=FAILED_WAIT_HOURS + 2)).isoformat(), "ended_at": (now - timedelta(hours=FAILED_WAIT_HOURS + 1)).isoformat(), "state": "failed", "error": "x"}
+    ]
+
+    assert fixes.due()
+
+
+def test_a_done_run_does_not_hold_the_next_back(fixes):
+    now = datetime.now(UTC)
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
+    fixes.data["runs"] = [
+        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "done", "error": "", "problems": ["prb_other1"], "tried": ["prb_other1"]}
+    ]
+
+    assert fixes.due()
+
+
+def test_a_done_run_whose_fixes_were_dropped_after_an_answer_does_not_hold_the_next_back(fixes):
+    now = datetime.now(UTC)
+    fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
+    error = "uv run pytest -q failed with the fixes, so they were dropped."
+    fixes.data["runs"] = [
+        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "done", "error": error, "problems": ["prb_other1"], "tried": ["prb_other1"]}
+    ]
+
+    assert fixes.due()
+
+
+def test_a_done_run_whose_claude_code_failed_holds_the_next_back(fixes):
+    now = datetime.now(UTC)
+    items = [{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)]
+    fixes.problems = FakeProblems(items)
+    error = "Claude Code failed, so its fixes were dropped."
+    fixes.data["runs"] = [
+        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "done", "error": error, "problems": [each["id"] for each in items], "tried": []}
+    ]
+
+    assert not fixes.due()
+
+
+def test_items_a_past_run_tried_do_not_count(fixes):
+    now = datetime.now(UTC)
+    items = [{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)]
+    fixes.problems = FakeProblems(items)
+    fixes.data["runs"] = [
+        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "done", "error": "", "problems": [], "tried": []},
+        {"started_at": (now - timedelta(hours=30)).isoformat(), "ended_at": (now - timedelta(hours=29)).isoformat(), "state": "done", "error": "", "tried": [items[0]["id"]]},
+    ]
+
+    assert not fixes.due()
+
+
+def test_closed_items_do_not_count(fixes):
+    items = [{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)]
+    items[0]["closed_at"] = "2026-11-15T12:00:00+00:00"
+    fixes.problems = FakeProblems(items)
+
+    assert not fixes.due()
 
 
 def test_the_prompt_names_what_may_never_change_and_the_tries():

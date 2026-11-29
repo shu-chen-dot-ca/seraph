@@ -1,8 +1,15 @@
-"""Fix all: the button on the Feedback page (frontend/src/Feedback.tsx) starts a run, where Claude Code works through all
-the open feedback (problems.py) at once, in one session, in Seraph's own VM (sandbox/vms.py FIX_VM), each fix with a
-regression test. The fixes must pass the tests before they are pushed to main, main is released on GitHub, and the live
-copy installs the release by itself (backend/updates_api.py AUTO_INSTALL), which deploy/switch.sh takes back when it
-goes wrong. Nothing but the button starts a run. backend/problem_fixes_api.py runs it.
+"""Fix all: a run, where Claude Code works through all the open feedback (problems.py) at once, in one session, in
+Seraph's own VM (sandbox/vms.py FIX_VM), each fix with a regression test. The fixes must pass the tests before they are
+pushed to main, main is released on GitHub, and the live copy installs the release by itself (backend/updates_api.py
+AUTO_INSTALL), which deploy/switch.sh takes back when it goes wrong. backend/problem_fixes_api.py runs it.
+
+Feedback is handled in batches: a run starts by itself when one is due (due), which backend/problem_fixes_api.py
+keep_fixes looks at every 10 minutes. It is due when no run is going, more than FIX_AT open items were never given to a
+run's Claude Code (in no run's "tried"), and the newest run didn't fail, or end "done" with no answer from Claude Code,
+less than FAILED_WAIT_HOURS ago: a broken setup (no sign-in, no Claude token, a usage limit) would otherwise start a run
+every few minutes with the same items. A run whose fixes were dropped after Claude Code answered holds nothing back: its
+items are tried, so only new ones make the next run due. The Fix all button on the Feedback page
+(frontend/src/FeedbackDialog.tsx) starts one at once, however many items there are.
 
 A run:
 1. Its clone of the app's repo here (FIX_DIR, never your working copy) is made the same as main on GitHub, acting on
@@ -64,7 +71,7 @@ import shlex
 import subprocess
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -89,6 +96,11 @@ API = "https://api.github.com"
 MAX_RUNS = 30
 # An item given to this many runs whose Claude Code answered, and still open, is closed (given_up).
 MAX_TRIES = 2
+# A run starts by itself once more than this many open items were never given to a run's Claude Code (due): feedback
+# is handled in batches, not one run per item.
+FIX_AT = 10
+# After a run that failed, or whose Claude Code never answered, none starts by itself for this long (due).
+FAILED_WAIT_HOURS = 6
 # The most a step may take (an install, the tests, the build), Claude Code's whole run, and making or starting the VM.
 STEP_SECONDS = 30 * 60
 CLAUDE_SECONDS = 4 * 60 * 60
@@ -308,6 +320,27 @@ class ProblemFixes:
             data = copy.deepcopy(self.data)
         running = len(data["runs"]) > 0 and data["runs"][0]["state"] == "running"
         return {"runs": data["runs"], "running": running, "repo": SELF_REPO, "vm": FIX_VM}
+
+    def due(self) -> bool:
+        """Whether a run starts by itself now (backend/problem_fixes_api.py keep_fixes): no run is going, more than
+        FIX_AT open items were never given to a run's Claude Code (in no run's "tried"), and the newest run didn't fail,
+        or end "done" with no answer from Claude Code, less than FAILED_WAIT_HOURS ago. When Claude Code failed (a usage
+        limit, a token that stopped working) the run is still done, but its items aren't tried and would start another
+        run at once. Fixes dropped after Claude Code answered (the gate, the scope) hold nothing back: those items are
+        tried."""
+        with self.lock:
+            runs = copy.deepcopy(self.data["runs"])
+        if runs and runs[0]["state"] == "running":
+            return False
+        if runs and (runs[0]["state"] == "failed" or (runs[0].get("problems") and not runs[0].get("tried"))):
+            ended = datetime.fromisoformat(runs[0].get("ended_at") or runs[0]["started_at"])
+            if datetime.now(UTC) - ended < timedelta(hours=FAILED_WAIT_HOURS):
+                return False
+        tried = []
+        for run in runs:
+            tried += run.get("tried", [])
+        new = [item for item in self.problems.list() if item["closed_at"] is None and item["id"] not in tried]
+        return len(new) > FIX_AT
 
     def run(self) -> None:
         """One run (module docstring). Takes as long as it takes: call it in a thread. Does nothing while one runs."""
