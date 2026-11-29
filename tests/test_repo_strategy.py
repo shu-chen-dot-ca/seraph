@@ -1,6 +1,6 @@
 """Each repo's strategy (github_searcher/repo_strategy.py): which PRs count as an outsider's, the chance of each kind of
-issue, the bar a kind must make (80%; in a repo that matters 70%, or 50% for severe bugs), and the store's answers to
-the Issues board.
+issue, the bar a kind must make (80%; in a repo that matters 70%, or 50% for severe bugs; nothing with fewer than 10
+outsiders read), and the store's answers to the Issues board.
 
 GitHub and Claude are fakes: the PR history is hand-made in the shape search.py's PR_HISTORY_QUERY gives, each PR's class
 is set by its title ("crash ...", "fix ...", "add ...", "docs ..."), and "now" is fixed at NOW. The cases rebuild what
@@ -298,6 +298,7 @@ def test_store_answers_for_issues(github, tmp_path):
     strategy = {
         "made_at": NOW.isoformat(),
         "version": repo_strategy.STRATEGY_VERSION,
+        "overall": {"chance": 0.3, "prs": 20, "merged": 6, "authors": 20, "ours": 0},
         "classes": {name: {"chance": 0.1, "prs": 1, "merged": 0, "authors": 1} for name in repo_strategy.CLASSES},
         "sizes": {name: {"chance": 0.1, "prs": 1, "merged": 0, "authors": 1} for name, top in repo_strategy.SIZES},
         "error": None,
@@ -449,9 +450,45 @@ def test_critical_bugs_go_with_high_bugs(github):
     assert strategy["take"] == []
 
 
+def test_too_few_outsiders_take_nothing(github):
+    """A mirror, or a repo with too little outside activity to trust: with fewer than 10 outsiders read nothing is
+    taken, whatever the chances and even where it matters; from 10 the chances decide. A strategy with no overall counts
+    as none read."""
+    strategy = {
+        "overall": {"chance": 0.95, "prs": 9, "merged": 9, "authors": 9, "ours": 0},
+        "classes": {name: {"chance": 0.95, "prs": 9, "merged": 9, "authors": 9, "ours": 0} for name in repo_strategy.CLASSES},
+        "sizes": {name: {"chance": None, "prs": 0, "merged": 0, "authors": 0, "ours": 0} for name, top in repo_strategy.SIZES},
+    }
+    repo_strategy.decide(strategy, True)
+    assert strategy["take"] == []
+    repo_strategy.decide(strategy, False)
+    assert strategy["take"] == []
+    strategy["overall"]["authors"] = 10
+    repo_strategy.decide(strategy, False)
+    assert strategy["take"] == repo_strategy.CLASSES
+    del strategy["overall"]
+    repo_strategy.decide(strategy, True)
+    assert strategy["take"] == []
+
+
+def test_a_mirror_takes_nothing(github):
+    """Nine outsiders ever got a PR in there, all merged, among the maintainers' own: too few to go by, so nothing is
+    taken (even where it matters) and no notes are asked for. A tenth makes it."""
+    github["nodes"] = [pr(f"a{each}", "crash here", 20, merged_after_hours=10) for each in range(9)]
+    github["nodes"] += [pr(f"m{each}", "fix stuff", 20, merged_after_hours=1, association="MEMBER") for each in range(50)]
+    strategy = make(github, matters=True)
+    assert strategy["classes"]["critical bug"]["chance"] > 0.9
+    assert strategy["take"] == []
+    assert "strategy_notes" not in github["calls"]
+    assert strategy["focus"] == "No issue fits."
+    github["nodes"].append(pr("a9", "crash there", 20, merged_after_hours=10))
+    strategy = make(github, matters=True)
+    assert strategy["take"] == ["critical bug"]
+
+
 def test_loading_the_store_takes_by_the_rules_of_now(github, tmp_path):
     """Strategies on disk get the rules of now when the store loads, without being made again (11-29): a Prioritized
-    repo whose features merge 72% takes them and drops its high bugs at 45%. Each whose take
+    repo whose features merge 72% takes them and drops its high bugs at 45%, a mirror takes nothing. Each whose take
     changed no longer matches its notes, so it is due and gets made again in its turn; one whose take didn't isn't."""
     made_at = datetime.now(UTC).isoformat()
     deep = {
@@ -476,12 +513,16 @@ def test_loading_the_store_takes_by_the_rules_of_now(github, tmp_path):
     steady["classes"]["feature"]["chance"] = None
     steady["take"] = ["critical bug", "high bug"]
     steady["notes_take"] = ["critical bug", "high bug"]
+    mirror = copy.deepcopy(steady)
+    mirror["overall"]["authors"] = 5
     failed = {"made_at": made_at, "version": repo_strategy.STRATEGY_VERSION, "error": "GitHub failed"}
-    everything = {"org/deep": deep, "org/steady": steady, "org/failed": failed}
+    everything = {"org/deep": deep, "org/steady": steady, "org/mirror": mirror, "org/failed": failed}
     (tmp_path / "repo_strategy.json").write_text(json.dumps(everything))
     store = RepoStrategies()
     assert store.get("org/deep")["take"] == ["feature"]
     assert store.due("org/deep")
+    assert store.get("org/mirror")["take"] == []
+    assert store.due("org/mirror")
     assert store.get("org/steady")["take"] == ["critical bug", "high bug"]
     assert not store.due("org/steady")
     assert store.get("org/failed") is None
