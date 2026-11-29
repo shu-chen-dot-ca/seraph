@@ -1,5 +1,6 @@
 """Reads from GitHub: repos, files, READMEs, a repo's open issues, PR and issue activity, threads, merged PRs, issue facts, issue and code search,
-how your PRs and issues stand (their checks and GitHub Actions runs, pr_tracking.py), and everything the GitHub tab's
+how your PRs and issues stand (their checks and GitHub Actions runs, pr_tracking.py), what became of your merged PRs
+(their timelines, pr_outcomes.py), and everything the GitHub tab's
 thread pop-up shows of one PR or issue (backend/github_api.py): its whole timeline, commits, checks and files changed,
 and one comment (whose it is, before you delete it).
 
@@ -1113,6 +1114,69 @@ def get_action_runs(owner: str, repo: str, sha: str, own_token: str | None = Non
     response = BALANCER.request("GET", f"https://api.github.com/repos/{owner}/{repo}/actions/runs", params={"head_sha": sha, "per_page": 100}, own_token=own_token)
     response.raise_for_status()
     return response.json()["workflow_runs"]
+
+
+# A merged PR's timeline, for what became of it (pr_outcomes.py): its description, and the items of the kinds in $types,
+# oldest first, 100 a page: reviews and comments (who wrote them), its commits and force pushes (who committed and who
+# pushed them), the merge, and the PRs and commits that mention it (the PR's title, description, repo and merge; the
+# commit's first line, repo and the PRs it is in: referencingCommit, as a PR commit's commit is never null and this one
+# may be, and GitHub refuses one name for both).
+PR_TIMELINE_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $types: [PullRequestTimelineItemsItemType!], $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      body
+      timelineItems(first: 100, after: $after, itemTypes: $types) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on PullRequestReview { state submittedAt author { login __typename } }
+          ... on IssueComment { createdAt author { login __typename } }
+          ... on PullRequestCommit { commit { committedDate committer { user { login } } } }
+          ... on HeadRefForcePushedEvent { createdAt actor { login } }
+          ... on MergedEvent { createdAt }
+          ... on CrossReferencedEvent {
+            createdAt
+            source { __typename ... on PullRequest { number title url body merged mergedAt repository { nameWithOwner } } }
+          }
+          ... on ReferencedEvent {
+            createdAt commitRepository { nameWithOwner }
+            referencingCommit: commit { url messageHeadline associatedPullRequests(first: 5) { nodes { merged } } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+# A PR with more items than this many pages is read only that far.
+TIMELINE_PAGES = 10
+
+
+def get_pr_timeline(owner: str, repo: str, number: int, types: list[str]) -> dict | None:
+    # Never cached. {"body", "nodes": every item of those types (GitHub's timeline item types, PULL_REQUEST_REVIEW, ...),
+    # oldest first}. None when the PR is gone.
+    nodes = []
+    body = ""
+    after = None
+    for _ in range(TIMELINE_PAGES):
+        variables = {"owner": owner, "name": repo, "number": number, "types": types, "after": after}
+        response = BALANCER.request("POST", "https://api.github.com/graphql", json={"query": PR_TIMELINE_QUERY, "variables": variables}, timeout=60)
+        response.raise_for_status()
+        data = response.json()
+        if data.get("errors"):
+            if data["errors"][0].get("type") == "NOT_FOUND":
+                return None
+            raise ValueError(data["errors"][0]["message"])
+        pull = data["data"]["repository"]["pullRequest"]
+        if pull is None:
+            return None
+        body = pull["body"] or ""
+        nodes += pull["timelineItems"]["nodes"]
+        if not pull["timelineItems"]["pageInfo"]["hasNextPage"]:
+            break
+        after = pull["timelineItems"]["pageInfo"]["endCursor"]
+    return {"body": body, "nodes": nodes}
 
 
 # One issue as it stands, for the GitHub tab (pr_tracking.py), like PR_STATUS_QUERY: its state (stateReason: completed,
