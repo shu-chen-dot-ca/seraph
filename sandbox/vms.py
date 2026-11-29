@@ -6,7 +6,8 @@ A VM is a resource, not tied to a repo or an agent. Each one is an Incus VM name
     DATA_DIR/vms/<name>.json   {"name", "incus_name", "image", "image_fingerprint", "cpus", "memory_gb",
                                 "disk_gb", "internet", "env", "on", "status",
                                 "created_at", "forked_from", "max_desktops", "desktops", "queue", "wants", "runs", "stepped_down_at",
-                                "traffic", "notes", "graceful_shutdown", "suspended", "shut_down"}
+                                "traffic", "notes", "graceful_shutdown", "suspended", "shut_down",
+                                "pending_cpus", "pending_memory_gb"}
 
 "desktops" has one entry per desktop, each {"number", "holder"}: its number (1 to MAX_DESKTOPS, sandbox/vm.py) and
 who uses it. In the record it is {number: {"holder"}}, lowest number first. A desktop keeps its number: removing one never renumbers the others, and a new one
@@ -78,6 +79,9 @@ desktop and the ones holding one go on, but it never shuts down. It stays until 
 again (vm_start, sandbox/agent/tools.py): they did within seconds (11-26), so it could never be stopped to change its
 CPUs, memory or disk. Any start ends it.
 
+"pending_cpus" and "pending_memory_gb" are CPUs and memory the user set while the VM ran that Incus couldn't change live
+(set_resources), or None. The next start (a Restart) gives them to the VM.
+
 A rename (VMs.rename) only changes the record: the Incus VM keeps the name it was made with, so a running VM
 can be renamed too. A new VM whose Incus name is still taken that way gets a number after it (sandbox-vm1-2).
 
@@ -108,7 +112,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from sandbox.vm import FREE_PAGE_REPORTING, MAX_DESKTOPS, PROFILE, VM
+from sandbox.vm import FREE_PAGE_REPORTING, MAX_DESKTOPS, PROFILE, VM, VMError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # override: the backend reloads itself on code changes, and .env changes should apply then too.
@@ -242,6 +246,9 @@ class VMRecord:
         self.suspended = record.get("suspended", False)
         # The user's Shut down (module docstring). Records from before it have none.
         self.shut_down = record.get("shut_down", False)
+        # CPUs and memory waiting for the next start (module docstring). Records from before it have none.
+        self.pending_cpus = record.get("pending_cpus")
+        self.pending_memory_gb = record.get("pending_memory_gb")
         # The agent holding the VM and the user may change the notes at the same time.
         self.notes_lock = threading.Lock()
         # Called after every save; VMs bumps its version there.
@@ -312,6 +319,8 @@ class VMRecord:
             "graceful_shutdown": self.graceful_shutdown,
             "suspended": self.suspended,
             "shut_down": self.shut_down,
+            "pending_cpus": self.pending_cpus,
+            "pending_memory_gb": self.pending_memory_gb,
         }
 
     def save(self) -> None:
@@ -428,6 +437,15 @@ class VMRecord:
                 self.on = True
                 self.save()
                 return
+            # CPUs and memory it couldn't take while it ran (set_resources).
+            if self.pending_cpus is not None:
+                self.vm.set_config("limits.cpu", str(self.pending_cpus))
+                self.cpus = self.pending_cpus
+                self.pending_cpus = None
+            if self.pending_memory_gb is not None:
+                self.vm.set_config("limits.memory", f"{self.pending_memory_gb}GiB")
+                self.memory_gb = self.pending_memory_gb
+                self.pending_memory_gb = None
             # Keep MIN_FREE_RAM_GB of this machine's memory for itself. A VM takes its memory bit by bit as it uses it,
             # not all at start, so this goes by the machine's whole memory less the whole memory of every other running
             # VM (image builds too), not by what is free right now.
@@ -763,7 +781,9 @@ class VMRecord:
         self.save()
 
     def set_resources(self, cpus: int, memory_gb: int) -> None:
-        """Change CPU and memory. Only while the VM is off; they apply when it starts."""
+        """Change CPU and memory, running or not. A stopped VM gets them at its next start. A running one gets them right
+        away when Incus can change them live (it adds and takes CPUs and memory while the VM runs); what it can't waits
+        in pending_cpus / pending_memory_gb for the next start (Restart)."""
         if cpus not in CPUS_ALLOWED:
             raise VMsError(f"cpus must be one of {CPUS_ALLOWED}")
         if memory_gb not in MEMORY_GB_ALLOWED:
@@ -771,12 +791,43 @@ class VMRecord:
         if not self.lock.acquire(blocking=False):
             raise VMsError(f"{self.name} is busy")
         try:
-            if self.vm.status() == "Running":
-                raise VMsError("Stop the VM first; CPU and memory change while it is off.")
-            self.vm.set_config("limits.cpu", str(cpus))
-            self.vm.set_config("limits.memory", f"{memory_gb}GiB")
-            self.cpus = cpus
-            self.memory_gb = memory_gb
+            if self.vm.status() != "Running":
+                self.vm.set_config("limits.cpu", str(cpus))
+                self.vm.set_config("limits.memory", f"{memory_gb}GiB")
+                self.cpus = cpus
+                self.memory_gb = memory_gb
+                self.pending_cpus = None
+                self.pending_memory_gb = None
+                self.save()
+                return
+            # More memory for a running VM: the same check as start(), MIN_FREE_RAM_GB stays free.
+            if memory_gb > self.memory_gb:
+                total_gb = int(Path("/proc/meminfo").read_text().split("MemTotal:")[1].split()[0]) / 1024 / 1024
+                result = subprocess.run(["incus", "list", "--format", "json"], capture_output=True, stdin=subprocess.DEVNULL, text=True)
+                others_gb = 0
+                for instance in json.loads(result.stdout or "[]"):
+                    memory = instance["expanded_config"].get("limits.memory", "")
+                    if instance["name"] != self.incus_name and instance["status"] == "Running" and memory.endswith("GiB"):
+                        others_gb += int(memory.removesuffix("GiB"))
+                if total_gb - others_gb - memory_gb < MIN_FREE_RAM_GB:
+                    raise VMsError(
+                        f"Not enough memory: this computer has {total_gb:.1f}GB, other running VMs take {others_gb}GB, "
+                        f"the VM would need {memory_gb}GB and {MIN_FREE_RAM_GB}GB must stay free"
+                    )
+            self.pending_cpus = None
+            self.pending_memory_gb = None
+            if cpus != self.cpus:
+                try:
+                    self.vm.set_config("limits.cpu", str(cpus))
+                    self.cpus = cpus
+                except VMError:
+                    self.pending_cpus = cpus
+            if memory_gb != self.memory_gb:
+                try:
+                    self.vm.set_config("limits.memory", f"{memory_gb}GiB")
+                    self.memory_gb = memory_gb
+                except VMError:
+                    self.pending_memory_gb = memory_gb
             self.save()
         except VMsError:
             raise
