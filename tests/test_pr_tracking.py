@@ -71,6 +71,7 @@ def github(monkeypatch):
             "nodes": [{"number": 41, "title": "Crash on empty input", "url": "https://github.com/acme/tool/issues/41", "state": "OPEN", "stateReason": None, "assignees": {"nodes": [{"login": "shu"}]}}]
         },
         "commits": {"nodes": [{"commit": commit}]},
+        "timelineItems": {"nodes": []},
     }
     github = {"pull": pull, "commit": commit, "runs": [], "found": [], "search_fails": False, "reads": 0}
 
