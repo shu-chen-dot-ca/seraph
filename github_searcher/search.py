@@ -777,6 +777,83 @@ def get_merged_prs_since(owner: str, repo: str, since: str) -> list[dict]:
     return nodes
 
 
+# A repo's PRs opened before a time, newest first, for its strategy (repo_strategy.py): who opened each and how they
+# relate to the repo, when it was opened, merged or closed and by whom, its labels and size. GitHub's search gives at
+# most 1,000 results a query (HISTORY_PAGES of 100), so the caller asks again from the oldest one it got. HISTORY_SIZES:
+# the page size, smaller when GitHub finds a page too heavy (huge repos).
+PR_HISTORY_QUERY = """
+query($query: String!, $after: String, $size: Int!) {
+  search(query: $query, type: ISSUE, first: $size, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number title createdAt closedAt mergedAt state isDraft additions deletions
+        authorAssociation author { login __typename } mergedBy { login }
+        labels(first: 15) { nodes { name } }
+      }
+    }
+  }
+}
+"""
+# Each size is tried twice: GitHub's search often fails once and answers the next time.
+HISTORY_SIZES = [100, 100, 50, 50, 25, 25]
+HISTORY_PAGES = 10
+
+
+def get_pr_history_page(owner: str, repo: str, before: str, after: str | None) -> dict:
+    # Never cached. One page of the repo's PRs opened before that time (GitHub's format), newest first:
+    # {"pageInfo", "nodes"}. after: the cursor of the page before, None for the first.
+    query = f"repo:{owner}/{repo} is:pr created:<{before} sort:created-desc"
+    for attempt, size in enumerate(HISTORY_SIZES):
+        last = attempt == len(HISTORY_SIZES) - 1
+        variables = {"query": query, "after": after, "size": size}
+        response = BALANCER.request("POST", "https://api.github.com/graphql", json={"query": PR_HISTORY_QUERY, "variables": variables}, timeout=90)
+        if response.status_code in TIMEOUT_STATUSES and not last:
+            continue
+        response.raise_for_status()
+        try:
+            data = response.json()
+        except ValueError:
+            if not last:
+                continue
+            raise
+        if data.get("errors"):
+            message = data["errors"][0]["message"]
+            if not last and any(words in message.lower() for words in TOO_HEAVY):
+                continue
+            raise ValueError(message)
+        return data["data"]["search"]
+
+
+# More of a few PRs, for reading them (repo_strategy.py): the start of the description, the issues it closes with
+# their labels, and the last comments (often why it was closed). One alias per PR, PR_DETAILS_AT_ONCE a request.
+PR_DETAILS_FIELDS = """
+number body
+closingIssuesReferences(first: 2) { nodes { number title labels(first: 10) { nodes { name } } } }
+comments(last: 3) { nodes { authorAssociation author { login } body } }
+"""
+PR_DETAILS_AT_ONCE = 20
+
+
+def get_pr_details(owner: str, repo: str, numbers: list[int]) -> dict:
+    # Never cached. {number: node} for the PRs GitHub has.
+    found = {}
+    for start in range(0, len(numbers), PR_DETAILS_AT_ONCE):
+        chunk = numbers[start:start + PR_DETAILS_AT_ONCE]
+        parts = [f"pr{number}: pullRequest(number: {int(number)}) {{ {PR_DETAILS_FIELDS} }}" for number in chunk]
+        query = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " + " ".join(parts) + " } }"
+        response = BALANCER.request("POST", "https://api.github.com/graphql", json={"query": query, "variables": {"owner": owner, "name": repo}}, timeout=90)
+        response.raise_for_status()
+        data = response.json()
+        repository = (data.get("data") or {}).get("repository")
+        if repository is None:
+            raise ValueError((data.get("errors") or [{"message": f"GitHub has no repo {owner}/{repo}"}])[0]["message"])
+        for node in repository.values():
+            if node is not None:
+                found[node["number"]] = node
+    return found
+
+
 def count_earlier_prs(owner: str, repo: str, logins: list[str], before: str) -> dict:
     """How many PRs each person opened in the repo before a date (2026-07-26): 0 means they are new there.
 
