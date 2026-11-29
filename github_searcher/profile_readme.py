@@ -14,7 +14,13 @@ out of the table, but the totals count them (all of them, closed ones too), so t
 table stops after MAX_SHOWN pull requests, in its own order; below it, a line says how many more there are (the small
 ones too), with a link to them on GitHub's search and then to the full list: FULL_LIST in Seraph's own repository, the
 same totals and table with every merged pull request in it, small ones too (not when Seraph's repository isn't
-known). Only the
+known).
+
+Pull requests someone else merged with a commit that credits you as co-author ("Co-authored-by: ... <your noreply
+address>"), in a repository where you have a pull request closed without a merge (a maintainer closed yours and merged
+the fix themselves, with your credit), are in the table too, in their repository's row, marked "(co-author)", and the
+totals line ends "and co-authored N more". They don't change the three counts or the merge rate, which match GitHub's
+search. Only the
 part between START and END changes; everything else in README.md
 stays as you wrote it. When nothing changed, nothing is committed. A README.md without both markers is left alone.
 Both, and the full list, are committed on the repository's default branch, as you: pull before you push Seraph's own.
@@ -56,9 +62,10 @@ query($query: String!, $after: String) {
 """
 
 
-def table(your_repositories, login: str) -> tuple[str, str]:
+def table(your_repositories, login: str, email: str) -> tuple[str, str]:
     """The totals line and the table, in Markdown: one row per repository with its stars, the most starred first, each
-    one's pull requests newest first. Returns the README's part and the full list (FULL_LIST)."""
+    one's pull requests newest first. email is your noreply address, for the ones you co-authored. Returns the README's
+    part and the full list (FULL_LIST)."""
     query = f"is:pr is:merged is:public author:{login} -user:{login}"
     nodes = []
     after = None
@@ -68,9 +75,6 @@ def table(your_repositories, login: str) -> tuple[str, str]:
         if not search["pageInfo"]["hasNextPage"]:
             break
         after = search["pageInfo"]["endCursor"]
-    nodes.sort(key=lambda node: node["mergedAt"], reverse=True)
-    # The table only has the ones of MIN_LINES lines or more; the totals have all of them.
-    big = [node for node in nodes if node["additions"] + node["deletions"] >= MIN_LINES]
     every_repo = []
     for node in nodes:
         if node["repository"]["nameWithOwner"] not in every_repo:
@@ -87,13 +91,74 @@ def table(your_repositories, login: str) -> tuple[str, str]:
             break
         after = search["pageInfo"]["endCursor"]
 
+    # The ones you co-authored: someone else's merged pull request with a commit that credits you ("Co-authored-by:"
+    # with your noreply address), in a repository where you have one closed without a merge. That leaves out a mirror
+    # of the repository and a squash that only carried an old commit of yours along.
+    closed_repos = []
+    for node in closed:
+        closed_repos.append(node["repository"]["nameWithOwner"])
+    commits = []
+    with your_repositories.client() as client:
+        for page in range(1, MAX_PAGES + 1):
+            response = client.get("/search/commits", params={"q": f'"{email}" is:public', "per_page": 100, "page": page})
+            response.raise_for_status()
+            items = response.json()["items"]
+            # Your own commits are your own pull requests, already counted.
+            for item in items:
+                if item["author"] is None or item["author"]["login"] != login:
+                    commits.append(item)
+            if len(items) < 100:
+                break
+        # The pull requests that merged those commits, each once.
+        pull_urls = []
+        for item in commits:
+            repo = item["repository"]["full_name"]
+            if repo not in closed_repos:
+                continue
+            response = client.get(f"/repos/{repo}/commits/{item['sha']}/pulls")
+            response.raise_for_status()
+            for pull in response.json():
+                if pull["merged_at"] is None or pull["user"]["login"] == login or pull["base"]["repo"]["full_name"] != repo:
+                    continue
+                if pull["url"] not in pull_urls:
+                    pull_urls.append(pull["url"])
+        # Each one read in full for its lines, in the same shape as the search's.
+        coauthored = []
+        for url in pull_urls:
+            response = client.get(url)
+            response.raise_for_status()
+            pull = response.json()
+            repository = {
+                "nameWithOwner": pull["base"]["repo"]["full_name"],
+                "url": pull["base"]["repo"]["html_url"],
+                "stargazerCount": pull["base"]["repo"]["stargazers_count"],
+            }
+            coauthored.append({
+                "number": pull["number"],
+                "url": pull["html_url"],
+                "mergedAt": pull["merged_at"],
+                "additions": pull["additions"],
+                "deletions": pull["deletions"],
+                "repository": repository,
+                "coauthor": True,
+            })
+
+    # The table and the full list have yours and the ones you co-authored, newest first; the totals only have yours.
+    # The table only has the ones of MIN_LINES lines or more; the totals have all of them.
+    rows = nodes + coauthored
+    rows.sort(key=lambda node: node["mergedAt"], reverse=True)
+    big = [node for node in rows if node["additions"] + node["deletions"] >= MIN_LINES]
+
     # By repository, each one's pull requests newest first.
     repos = {}
     for node in big:
         name = node["repository"]["nameWithOwner"]
         if name not in repos:
             repos[name] = {"url": node["repository"]["url"], "stars": node["repository"]["stargazerCount"], "links": [], "lines": []}
-        repos[name]["links"].append(f"[#{node['number']}]({node['url']})")
+        link = f"[#{node['number']}]({node['url']})"
+        if node.get("coauthor"):
+            link = link + " (co-author)"
+        repos[name]["links"].append(link)
         # Lines added in green, removed in red: GitHub's Markdown has no colors, only its math ($`...`$) does.
         added = "$`\\color{green}\\textsf{+" + f"{node['additions']:,}" + "}`$"
         removed = "$`\\color{red}\\textsf{-" + f"{node['deletions']:,}" + "}`$"
@@ -101,11 +166,14 @@ def table(your_repositories, login: str) -> tuple[str, str]:
 
     # The same for the full list, with every one of them.
     full = {}
-    for node in nodes:
+    for node in rows:
         name = node["repository"]["nameWithOwner"]
         if name not in full:
             full[name] = {"url": node["repository"]["url"], "stars": node["repository"]["stargazerCount"], "links": [], "lines": []}
-        full[name]["links"].append(f"[#{node['number']}]({node['url']})")
+        link = f"[#{node['number']}]({node['url']})"
+        if node.get("coauthor"):
+            link = link + " (co-author)"
+        full[name]["links"].append(link)
         added = "$`\\color{green}\\textsf{+" + f"{node['additions']:,}" + "}`$"
         removed = "$`\\color{red}\\textsf{-" + f"{node['deletions']:,}" + "}`$"
         full[name]["lines"].append(added + " " + removed)
@@ -131,6 +199,9 @@ def table(your_repositories, login: str) -> tuple[str, str]:
         repositories = "1 repository"
     rate = round(len(nodes) * 100 / (len(nodes) + len(closed)))
     totals = f"{seraph} has merged [{prs}]({merged_url}) across {repositories} with a merge rate of {rate}% ([{open_count:,} open]({open_url}), [{len(closed):,} closed]({closed_url}))"
+    # The ones you co-authored, on their own: the counts above stay GitHub's.
+    if coauthored:
+        totals = totals + f" and co-authored {len(coauthored):,} more"
     lines = [totals, ""]
     lines.append("| Repository 🚀 | Stars 🌟 | Merged PR | Lines changed |")
     lines.append("| --- | --- | --- | --- |")
@@ -146,7 +217,7 @@ def table(your_repositories, login: str) -> tuple[str, str]:
         changed = "<br>".join(repo["lines"][:room])
         lines.append(f"| [{name}]({repo['url']}) 🚀 | {repo['stars']:,} 🌟 | {links} | {changed} |")
     # Below the table, how many more there are, and the link to the full list. The empty line keeps it out of the table.
-    more = len(nodes) - shown
+    more = len(rows) - shown
     if more > 0:
         more_prs = f"{more:,} more PRs"
         if more == 1:
@@ -176,7 +247,9 @@ def update(your_repositories) -> str:
         return "Not signed in."
     login = account["login"]
     profile = f"{login}/{login}"
-    part, full_list = table(your_repositories, login)
+    # Your noreply address, the one every commit of yours goes out with (github_account.py).
+    email = f"{account['id']}+{login}@users.noreply.github.com"
+    part, full_list = table(your_repositories, login, email)
     section = START + "\n" + part + "\n" + END
     # Seraph's own README shows the same table (its Merged upstream part). Not when the app's repo isn't known.
     repos = [profile]
