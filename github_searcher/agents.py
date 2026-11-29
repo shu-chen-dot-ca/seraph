@@ -1226,8 +1226,9 @@ class Agents:
             self.save(agent)
         self.version += 1
 
-    def assign(self, issue_id: str, agent_id: str | None, vm_name: str | None, instructions: str = "") -> dict:
-        """The user gives an issue to an agent (a new one when agent_id is None): a fix_issue job."""
+    def assign(self, issue_id: str, agent_id: str | None, vm_name: str | None, instructions: str = "", strategy: str = "") -> dict:
+        """The user gives an issue to an agent (a new one when agent_id is None): a fix_issue job. strategy: what gets
+        an outsider's PR merged in the repo, from its history (repo_strategy.py fixer), for the agent to aim for."""
         matches = [item for item in self.issues.items() if item["id"] == issue_id]
         if not matches:
             raise KeyError(f"{issue_id} is not in the Issues list")
@@ -1252,6 +1253,8 @@ class Agents:
         text = f"New job {job['id']}: {title}"
         if instructions:
             text += f"\nInstructions from the user: {instructions}"
+        if strategy:
+            text += f"\nWhat gets an outsider's PR merged in {issue['repo']}, from its history (aim for it): {strategy}"
         # The user's own words on the issue (an earlier claim of theirs, an issue we opened as them) are ours, never someone
         # else on it (QwenPaw#8698: the user's claim, taken for someone else's).
         login = self.your_repositories.github_account.status().get("login")
