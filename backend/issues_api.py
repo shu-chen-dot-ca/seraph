@@ -462,6 +462,10 @@ async def keep_tags() -> None:
             elif tags["checks"] is not None and ("complexity" not in tags or tags.get("name_version") != NAME_VERSION):
                 # From before complexity and scope, or named by older naming rules: once more, for them.
                 todo.append(issue_id)
+            elif tags["checks"] is not None and "severity" not in tags and columns.get(issue_id) in ("open", "catalog"):
+                # From before severity (issue_tags.py), while it can still be taken: once more, for its class
+                # (repo_strategy.py).
+                todo.append(issue_id)
             elif tags.get("rules_version") != RULES_VERSION:
                 # Read by older status rules (the user's own claims counted): once more.
                 todo.append(issue_id)

@@ -12,6 +12,7 @@ each issue instead and gives it tags we define. One JSON file, DATA_DIR/issue_ta
                                  "validatable": bool} | None,
                       "kind": "bug" | "feature" | "docs" | "question" | None, "lines": int | None,
                       "name": str | None, "name_version": int, "rules_version": int, "complexity": "easy" | "medium" | "hard" | None, "scope_clear": bool | None,
+                      "severity": "critical" | "high" | "normal" | "low" | None,
                       "reason", "updated_at", "judged_at"}, ...}
 
 status weighs everything about who may take it: assignees, open pull requests that would close it, the labels
@@ -113,6 +114,12 @@ complexity (easy, medium or hard: how hard the fix is for a capable programmer n
 (whether what to change and what done looks like are clear) are for the board's cards too. Both stay while the issue
 hasn't changed on GitHub (a forced read asks again), and are None when it is assigned on GitHub; tags from before
 them are read again once for them.
+severity is how much the issue hurts the project's users (critical: a crash, hang, data loss, security hole or
+regression; high: a main feature broken; normal: a bug with a workaround, a side feature, a small improvement; low:
+polish), the maintainers' priority label (P0, P1, "priority: high") over Claude's own guess. With kind it gives the
+issue's class, which the repo's strategy (repo_strategy.py) says the chance of: issues are only taken where that chance
+makes the bar. It stays like complexity, is None when assigned on GitHub, and tags from before it are read again once,
+only the ones still on the board's Open or Catalog (backend/issues_api.py keep_tags).
 Cost isn't a concern here: Claude reads at high effort, CHARS_PER_RUN of issues a run. judged_at is when it was last
 read.
 
@@ -308,6 +315,7 @@ SCHEMA = {
                     "name": {"type": "string"},
                     "complexity": {"type": "string", "enum": ["easy", "medium", "hard"]},
                     "scope_clear": {"type": "boolean"},
+                    "severity": {"type": "string", "enum": ["critical", "high", "normal", "low"]},
                     "reason": {"type": "string"},
                     "belongs": {"type": "boolean"},
                     "linux": {"type": "boolean"},
@@ -318,7 +326,7 @@ SCHEMA = {
                     "modest": {"type": "boolean"},
                     "validatable": {"type": "boolean"},
                 },
-                "required": ["number", "status", "kind", "lines", "name", "complexity", "scope_clear", "reason", "belongs", "linux", "not_excluded", "open", "any_contributor", "ai_ok", "modest", "validatable"],
+                "required": ["number", "status", "kind", "lines", "name", "complexity", "scope_clear", "severity", "reason", "belongs", "linux", "not_excluded", "open", "any_contributor", "ai_ok", "modest", "validatable"],
             },
         }
     },
@@ -515,6 +523,7 @@ class IssueTags:
                     "rules_version": RULES_VERSION,
                     "complexity": None,
                     "scope_clear": None,
+                    "severity": None,
                     "reason": reason,
                     "updated_at": issue["updatedAt"],
                     "judged_at": now,
@@ -791,6 +800,12 @@ class IssueTags:
                 "cause, a tricky design, or a lot to learn about the project first.\n\n"
                 "scope_clear: is it clear what to change and what done looks like (expected behavior, steps to reproduce for "
                 "a bug, the wanted outcome for a feature)? No when it is vague, open-ended, or still being argued about.\n\n"
+                "severity: how much it hurts the project's users, from what the issue and its comments show. critical: a "
+                "crash, hang, data loss or corruption, a security hole, or a regression (it worked in an earlier release). "
+                "high: a main feature broken or giving wrong results, with no easy way around it. normal: a bug with a "
+                "workaround or in a side feature, or a small improvement. low: polish: wording, looks, typos, docs, a nicer "
+                "message. A priority or severity label the maintainers put on it outweighs your own guess (P0 is critical, "
+                "P1 high, P2 normal, P3 low, and the like).\n\n"
                 "reason: one short, plain sentence on why it has that status, at most 160 characters (no file or function "
                 "names).\n\n"
                 "Answer for every issue, by its number.\n\n" + "\n\n".join(run)
@@ -824,6 +839,9 @@ class IssueTags:
                     complexity = before["complexity"]
                 if unchanged and before.get("scope_clear") is not None:
                     scope_clear = before["scope_clear"]
+                severity = item.get("severity")
+                if unchanged and before.get("severity"):
+                    severity = before["severity"]
                 if item["number"] in kept:
                     # The answers from before stay; a check added since (not among them) takes the new answer, and so
                     # do lines when there were none.
@@ -891,6 +909,7 @@ class IssueTags:
                     "rules_version": RULES_VERSION,
                     "complexity": complexity,
                     "scope_clear": scope_clear,
+                    "severity": severity,
                     "reason": reason,
                     "updated_at": updated[item["number"]],
                     "judged_at": datetime.now(UTC).isoformat(),
