@@ -52,7 +52,8 @@ COLLABORATOR, OWNER, CONTRIBUTOR, NONE, or BOT). relation: author (you opened it
 head is the PR's branch and newest commit, None once the branch is deleted. mergeable says whether it conflicts with
 base (unknown while GitHub works it out, e.g. right after a push). last_activity is the newest comment or review there
 by someone other than you, your_last_at your newest; bots never count there (GitHub's Bot accounts, or logins ending in
-[bot]): bot_activity is a bot's newest instead. signals is what its agent hears a change of. draft_id and job link a
+[bot]): bot_activity is a bot's newest instead. A PR's last_activity never goes back to an older one: a read sees only
+its newest 10 comments, and one that fell out of them still counts. signals is what its agent hears a change of. draft_id and job link a
 PR the app sent to its draft.
 
 Agents: each PR or issue has two modes. drafts: its agent drafts a reply or a fix when someone else writes there or
@@ -850,6 +851,11 @@ class PRTracking:
             with self.lock:
                 # What it needs keeps until update_actions works it out again, a moment later.
                 record["action"] = (self.data["prs"].get(pr_id) or {}).get("action")
+                # Someone else's word, once seen, is kept: GitHub gives only the newest 10 comments, so a maintainer's
+                # falls out after 10 of ours and bots', and stale_prs would close a PR they answered days ago.
+                old = (self.data["prs"].get(pr_id) or {}).get("last_activity")
+                if old is not None and (record["last_activity"] is None or old["at"] > record["last_activity"]["at"]):
+                    record["last_activity"] = old
                 self.data["prs"][pr_id] = record
                 # The first read is where its agent starts from: it only hears what changes after. A conflict it has
                 # already is still news: it has to be settled before the PR can be merged.

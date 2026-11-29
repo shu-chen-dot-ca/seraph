@@ -205,6 +205,24 @@ def test_last_activity_is_someone_elses_newest_and_bots_never_count(github, trac
     assert pr["bot_activity"] == {"login": "renovate[bot]", "at": "2026-11-11T11:30:00Z", "what": "commented"}
 
 
+def test_someone_elses_comment_still_counts_once_newer_ones_push_it_out(github, tracking):
+    # GitHub gives a read the newest 10 comments only: after 10 of ours and bots', Maya's is not among them, and the
+    # Automation would close the PR she answered as one nobody answered (automation_api.py stale_days).
+    github["pull"]["comments"] = {"totalCount": 2, "nodes": [COVERALLS_COMMENT, MAYA_COMMENT]}
+    tracking.read_all()
+    github["pull"]["comments"] = {"totalCount": 12, "nodes": [OUR_COMMENT] * 5 + [COVERALLS_COMMENT] * 5}
+    tracking.read_all()
+
+    assert tracking.data["prs"][PR_ID]["last_activity"] == {"login": "maya", "at": "2026-11-11T10:00:00Z", "what": "comment"}
+
+    # A newer one by someone else takes its place.
+    raj = {"createdAt": "2026-11-12T10:00:00Z", "authorAssociation": "MEMBER", "body": "Merging after the release.", "author": RAJ}
+    github["pull"]["comments"] = {"totalCount": 13, "nodes": [OUR_COMMENT] * 9 + [raj]}
+    tracking.read_all()
+
+    assert tracking.data["prs"][PR_ID]["last_activity"] == {"login": "raj", "at": "2026-11-12T10:00:00Z", "what": "comment"}
+
+
 def test_a_merged_pr_that_did_not_change_is_not_read_again(github, tracking):
     tracking.github_account.connected = True
     github["found"] = [{"repository_url": "https://api.github.com/repos/acme/tool", "number": 42, "updated_at": "2026-11-12T09:00:00Z"}]
