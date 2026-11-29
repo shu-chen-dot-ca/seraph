@@ -66,6 +66,10 @@ backend/automation_api.py): Open PRs per repository (the most PRs of ours open a
 usual limits; else a whole number from 1), Model (Default, Fable, Opus or Sonnet: the agents fixing issues and
 following up on PRs in its repos, for new jobs) and Issues to scan (how many of each of its repos' newest open issues,
 opened in the last 14 days, Add issues looks at; a whole number from 1, 300 at first).
+A card's ⋯ outside Removed also has Settings, which opens the repo's own settings in a pop-up (titled "<owner/name>
+settings"; Save sends them, PUT /api/automation/repo, the live "automation" topic's repo_open_prs): Open PRs (the most
+PRs of ours open there at once, over its column's; empty: its column's, shown greyed in the box; else a whole number
+from 1).
 Every column but Removed has a switch in its header: on, agents take new issues of its repos; off, they don't, and what
 is going there goes on (PUT /api/automation/take_from, the live "automation" topic's take_from). Agents take new issues
 column by column: Target, Prioritized, Contributed, then Catalog (backend/issues_api.py take_from_catalog); Removed
@@ -189,6 +193,12 @@ export default function RepositoryCards(props: { state: string; onState: (state:
   const [limitText, setLimitText] = useState("");
   const [modelPick, setModelPick] = useState("default");
   const [scanText, setScanText] = useState(String(MAX_SCAN));
+  // A repo's own Open PRs saved here (lower case; null: its column's), until the live feed has them; the repo whose
+  // settings pop-up is open ("": none), its column's limit (shown greyed when its own is empty), and what its box says.
+  const [repoEdits, setRepoEdits] = useState<Record<string, number | null>>({});
+  const [repoSettingsFor, setRepoSettingsFor] = useState("");
+  const [repoColumnLimit, setRepoColumnLimit] = useState<number | null>(null);
+  const [repoLimitText, setRepoLimitText] = useState("");
   // The card being dragged, and the column it comes from.
   const [dragging, setDragging] = useState<{ name: string; from: string } | null>(null);
 
@@ -266,6 +276,7 @@ export default function RepositoryCards(props: { state: string; onState: (state:
   useEffect(() => {
     setSwitched({});
     setColumnEdits({});
+    setRepoEdits({});
   }, [automation]);
 
   // Your pull requests in each repo, by its name in lower case: merged, closed without a merge (and when the last one
@@ -565,6 +576,28 @@ export default function RepositoryCards(props: { state: string; onState: (state:
     }
     saveColumn(settingsFor, { max_open_per_repo: limitTyped, model: modelPick, max_scan: scanTyped });
     setSettingsFor("");
+  }
+
+  async function saveRepo(name: string, limit: number | null) {
+    setRepoEdits((old) => ({ ...old, [name.toLowerCase()]: limit }));
+    try {
+      await api("/api/automation/repo", { method: "PUT", body: { name: name, max_open_per_repo: limit } });
+    } catch (err) {
+      setRepoEdits({});
+      toast.error(`Could not save: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  // A repo's settings pop-up's Open PRs: empty is its column's, else a whole number from 1 (NaN: not one).
+  const repoLimitTyped = repoLimitText.trim() === "" ? null : Number(repoLimitText.trim());
+  const repoLimitValid = repoLimitTyped === null || (Number.isInteger(repoLimitTyped) && repoLimitTyped >= 1);
+
+  function saveRepoSettings() {
+    if (!repoLimitValid) {
+      return;
+    }
+    saveRepo(repoSettingsFor, repoLimitTyped);
+    setRepoSettingsFor("");
   }
 
   async function stopInProgress(name: string) {
@@ -1029,6 +1062,20 @@ export default function RepositoryCards(props: { state: string; onState: (state:
                               <DropdownMenuItem onSelect={() => restore(card.repo.full_name, "Contributed")}>Add to Contributed</DropdownMenuItem>
                             )}
                             {!column.removed && (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  const key = card.repo.full_name.toLowerCase();
+                                  const own = key in repoEdits ? repoEdits[key] : (automation.repo_open_prs?.[key] ?? null);
+                                  const setting = columnEdits[column.key] ?? automation.columns?.[column.key as keyof typeof automation.columns];
+                                  setRepoLimitText(own === null ? "" : String(own));
+                                  setRepoColumnLimit(setting?.max_open_per_repo ?? null);
+                                  setRepoSettingsFor(card.repo.full_name);
+                                }}
+                              >
+                                Settings
+                              </DropdownMenuItem>
+                            )}
+                            {!column.removed && (
                               <DropdownMenuItem variant="destructive" onSelect={() => deleteRepo(card.repo.full_name)}>
                                 {card.merged + card.closed + card.open > 0 ? "Add to Removed" : "Delete"}
                               </DropdownMenuItem>
@@ -1115,6 +1162,54 @@ export default function RepositoryCards(props: { state: string; onState: (state:
               Cancel
             </Button>
             <Button onClick={saveSettings} disabled={!limitValid || !scanValid}>
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* A repo's own settings (its ⋯ Settings). */}
+      <Dialog
+        open={repoSettingsFor !== ""}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRepoSettingsFor("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>{repoSettingsFor} settings</DialogTitle>
+          </DialogHeader>
+          <form
+            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 gap-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveRepoSettings();
+            }}
+          >
+            <label htmlFor="repo-open-prs" className="text-muted-foreground">
+              Open PRs
+            </label>
+            <Input
+              id="repo-open-prs"
+              type="number"
+              min={1}
+              step={1}
+              value={repoLimitText}
+              placeholder={repoColumnLimit === null ? "Default" : String(repoColumnLimit)}
+              autoFocus
+              aria-invalid={!repoLimitValid}
+              onChange={(event) => setRepoLimitText(event.target.value)}
+            />
+            {!repoLimitValid && <p className="col-start-2 text-xs text-destructive">A whole number from 1.</p>}
+            <button type="submit" className="hidden" />
+          </form>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRepoSettingsFor("")}>
+              Cancel
+            </Button>
+            <Button onClick={saveRepoSettings} disabled={!repoLimitValid}>
               Save
             </Button>
           </DialogFooter>

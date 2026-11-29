@@ -601,6 +601,8 @@ export type AutomationData = {
   // usual limits), the agents' model ("default": the usual), and how many of each repo's newest issues are scanned
   // (missing in columns saved before it: 300).
   columns: Record<"target" | "prioritized" | "contributed" | "catalog", { max_open_per_repo: number | null; model: string; max_scan?: number }>;
+  // A repo's own Open PRs (its ⋯ Settings, PUT /api/automation/repo), by name in lower case: over its column's.
+  repo_open_prs: Record<string, number>;
 };
 
 // The tokens every Claude run used (github_searcher/token_usage.py), per model, kind of work (claude_models.py; "agent":
@@ -706,6 +708,7 @@ const store = {
         contributed: { max_open_per_repo: null, model: "default", max_scan: 300 },
         catalog: { max_open_per_repo: null, model: "default", max_scan: 300 },
       },
+      repo_open_prs: {},
     },
     tokens: { slices: [] },
     problems: [],
