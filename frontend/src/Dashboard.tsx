@@ -31,9 +31,11 @@ Under the top:
   desktops in use of all the running VMs may have. Its title opens Settings on Automation (Automation.tsx).
   On its right in the same row, Repositories: how many repositories have a card (the list's, and those with a pull
   request of yours that aren't in it); Explore: On or Off, its Add repositories; Blockers: how many of the agents'
-  approval requests wait for you (amber when any); Feedback: how much is open; and Settings. A click anywhere on one
-  opens its dialog (the Repositories dialog on its cards, ExploreDialog.tsx, BlockersDialog.tsx, FeedbackDialog.tsx, and
-  SettingsDialog, which App owns: onOpenSettings).
+  approval requests wait for you (amber when any); Feedback: how much is open; Insights: how many of your pull requests
+  were merged, and on its right how many of them were reverted (red when any; GET /api/insights when the page opens,
+  again whenever one more is merged and when its dialog opens or closes); and Settings. A click anywhere on one opens
+  its dialog (the Repositories dialog on its cards, ExploreDialog.tsx, BlockersDialog.tsx, FeedbackDialog.tsx,
+  InsightsDialog.tsx, and SettingsDialog, which App owns: onOpenSettings).
 - Virtual machines, with two tabs in its header, the box as tall on both. VMs (#/): every VM's band (VMList.tsx)
   with its CPU, Memory, Internet and Disk cards, how many run, and New VM (NewVMDialog). Images (#/vms?tab=images): the
   images VMs start from (Images.tsx). A VM's name (#/vms/<name>) opens its page (VMPage.tsx: its desktop, Resources
@@ -60,12 +62,13 @@ and dollars $0.05, $412, $1.23K.
 */
 
 import { GitMerge, GitPullRequest, GitPullRequestClosed, Plus, Settings } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import ExploreDialog from "@/ExploreDialog";
 import BlockersDialog from "@/BlockersDialog";
 import FeedbackDialog from "@/FeedbackDialog";
+import InsightsDialog, { type Insights } from "@/InsightsDialog";
 import RepositoryCards from "@/RepositoryCards";
 import Images from "@/Images";
 import NewVMDialog from "@/NewVMDialog";
@@ -122,6 +125,7 @@ const CHECKS: Record<string, [string, string]> = {
   issue_titles: ["GitHub", "Issue titles"],
   issue_starts: ["GitHub", "Issue descriptions"],
   pr_needs_action: ["GitHub", "PR needs action"],
+  pr_outcomes: ["GitHub", "Follow-up fixes"],
   catalog_picks: ["GitHub", "Catalog picks"],
   repo_signals: ["GitHub", "Repo signals"],
   ai_policy: ["GitHub", "AI policy"],
@@ -164,6 +168,16 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
   const [blockersOpen, setBlockersOpen] = useState(false);
   const [exploreOpen, setExploreOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  // Insights' card: your merged pull requests and how many were reverted, asked for again whenever one more is merged,
+  // and when its dialog opens or closes.
+  const [insights, setInsights] = useState<Insights | null>(null);
+  const mergedCount = prs.items.filter((pr) => pr.relation === "author" && pr.state === "merged").length;
+  useEffect(() => {
+    api<Insights>("/api/insights")
+      .then(setInsights)
+      .catch(() => {});
+  }, [mergedCount, insightsOpen]);
   // The Repositories dialog's open tab ("": the cards), null while it is closed.
   const [reposTab, setReposTab] = useState<string | null>(null);
   const [creatingVM, setCreatingVM] = useState(false);
@@ -1095,8 +1109,8 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
 
           {drawn}
 
-          <div className="grid grid-cols-7 gap-3 max-xl:grid-cols-5">
-            <div className={cn(WIDGET, "col-span-2 max-xl:col-span-5")}>
+          <div className="grid grid-cols-8 gap-3 max-xl:grid-cols-6">
+            <div className={cn(WIDGET, "col-span-2 max-xl:col-span-6")}>
               <div className={WIDGET_HEADER}>
                 <button type="button" className={TITLE} onClick={() => props.onOpenSettings("automation")}>
                   Limits
@@ -1154,6 +1168,15 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
               </div>
               <div className="flex flex-1 flex-col justify-end px-3 pt-4 pb-3">
                 <span className="font-mono text-3xl font-light tabular-nums">{feedbackOpenCount}</span>
+              </div>
+            </button>
+            <button type="button" className={cn(WIDGET, "text-left hover-line")} onClick={() => setInsightsOpen(true)}>
+              <div className={WIDGET_HEADER}>
+                <span className="truncate font-medium">Insights</span>
+                {insights !== null && <span className={cn(DETAIL, insights.total.reverted > 0 && "text-destructive")}>{insights.total.reverted} reverted</span>}
+              </div>
+              <div className="flex flex-1 flex-col justify-end px-3 pt-4 pb-3">
+                <span className="font-mono text-3xl font-light tabular-nums">{mergedCount}</span>
               </div>
             </button>
             <button type="button" className={cn(WIDGET, "text-left hover-line")} onClick={() => props.onOpenSettings(null)}>
@@ -1377,6 +1400,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
       </Dialog>
       <ExploreDialog open={exploreOpen} onOpenChange={setExploreOpen} />
       <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+      <InsightsDialog open={insightsOpen} onOpenChange={setInsightsOpen} />
       <BlockersDialog open={blockersOpen} onOpenChange={setBlockersOpen} />
       <NewVMDialog open={creatingVM} onOpenChange={setCreatingVM} />
       {/* The close button sits in the VM page's header row, right of its tabs (VMPage.tsx leaves room for it). */}
