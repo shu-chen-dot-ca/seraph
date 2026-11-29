@@ -69,7 +69,7 @@ repositories is on, it keeps active_repos repos active (below). And while on:
 Only repos it archived are unarchived or get their PRs closed: one you archived stays yours.
 
 Add repositories (add_repos), with Manage repositories on or off: it keeps active_repos repos active (in Repos, not
-archived; MAX_ACTIVE at most). What Explore found goes into Repos at once, the best first: quality over quantity, so
+archived, not in Target or Prioritized: those are worked whatever the cap; MAX_ACTIVE at most). What Explore found goes into Repos at once, the best first: quality over quantity, so
 the most respected first (explore.py STANDING_LEVELS: flagship, then established; Explore skips minor ones), then the
 famous ones (explore.py FAMOUS_STARS stars or more), then the best fit to the Include
 (strong, good, some; Explore's runs skip weak ones, EXPLORE_FILTERS), then the fastest to merge outside PRs (their
@@ -495,8 +495,10 @@ async def automate() -> None:
 
     # Keep active_repos active: what Explore found goes into Repos, the best first. With Manage repositories on or off; not
     # with Add repositories off: nothing is added, and the Explore run it started stops.
+    # The repos that matter (in Target or Prioritized) don't count: they are worked whatever the cap.
     archived = repos.archived()
-    room = automation["active_repos"] - len([item for item in repos.items() if item["full_name"] not in archived])
+    matters = [name.lower() for name in repos.target()] + [name.lower() for name in repos.prioritized()]
+    room = automation["active_repos"] - len([item for item in repos.items() if item["full_name"] not in archived and item["full_name"].lower() not in matters])
     if not automation["add_repos"]:
         room = 0
         if explore.run is not None and explore.run["status"] == "running" and explore.run["started_at"] == automation["run"]:
