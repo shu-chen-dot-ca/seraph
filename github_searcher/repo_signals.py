@@ -110,11 +110,12 @@ before POLICY_VERSION (backend/repos_api.py keep_signals reads every one but no_
 "unclear" with an empty basis, so the next fetch asks again.
 
 newcomer_verdict: Claude decides whether the repo is open to newcomers ("welcome") or not ("closed"). Since 11-24
-(NEWCOMER_VERSION 3) closed only when it says so in writing: the start of its contributing guide (CONTRIBUTING_CHARS) or
-of its PR template (PR_TEMPLATE_CHARS), or its maintainers in the atmosphere's summary, say outside PRs aren't taken
-(like some company projects). The numbers (stars per contributor, how outside PRs and newcomers' first PRs went) are
-shown but never make it closed on their own: the user's rule, "if it is not directly stated in its policy then we accept
-it". reason is one sentence on what decided it. Asked every time the numbers are read, after the atmosphere. A failed
+(NEWCOMER_VERSION 3) closed only when it says so in writing: the start of its contributing guide (CONTRIBUTING_CHARS), of
+its PR template (PR_TEMPLATE_CHARS) or of its AGENTS.md (AGENTS_CHARS), or its maintainers in the atmosphere's summary,
+say outside PRs aren't taken (like some company projects), or leave nothing for ours: fixes only for issues the
+contributor opened, every PR raised by a tool with the contributor's own GitHub account (NEWCOMER_VERSION 4). The numbers
+(stars per contributor, how outside PRs and newcomers' first PRs went) are shown but never make it closed on their own:
+the user's rule, "if it is not directly stated in its policy then we accept it". reason is one sentence on what decided it. Asked every time the numbers are read, after the atmosphere. A failed
 ask keeps the one before (or None). version is NEWCOMER_VERSION when it was asked: when it goes up, the backend asks
 again once for every closed one (backend/repos_api.py).
 
@@ -246,10 +247,13 @@ CONTRIBUTING_CHARS = 6000
 QUOTE_LINES = 25
 LINE_CHARS = 300
 # Goes up when what the newcomer verdict reads changes: a welcome verdict from before is asked again, once (2: the PR
-# template and the reviews; DeepSeek-Reasonix's template closes outsiders' PRs).
-NEWCOMER_VERSION = 3
-# The start of the PR template the newcomer verdict reads.
+# template and the reviews; DeepSeek-Reasonix's template closes outsiders' PRs. 4: AGENTS.md too, and written rules that
+# leave nothing for our PRs close it: fixes only for issues the contributor opened, every PR raised by a tool with the
+# contributor's own GitHub account).
+NEWCOMER_VERSION = 4
+# The start of the PR template the newcomer verdict reads, and of AGENTS.md.
 PR_TEMPLATE_CHARS = 2000
+AGENTS_CHARS = 3000
 # A rate from fewer finished PRs (or checked issues) than this says little.
 MIN_SAMPLE = 3
 # The share of a README's letters outside the Latin script over which its main language isn't English.
@@ -812,6 +816,10 @@ class RepoSignals:
             if key in PR_TEMPLATE_FILES and blob is not None and blob.get("text"):
                 contributing_text += f"\n\n=== {path} (the PR template, the start of it)\n{blob['text'][:PR_TEMPLATE_CHARS]}"
                 break
+        # And AGENTS.md's start: a rule for every PR is often its first line (every PR raised through the project's own
+        # pipeline tool).
+        if data["agentsFile"] is not None and data["agentsFile"].get("text"):
+            contributing_text += f"\n\n=== AGENTS.md (the start of it)\n{data['agentsFile']['text'][:AGENTS_CHARS]}"
 
         signals = {
             "fetched_at": now.isoformat(),
@@ -1006,10 +1014,14 @@ class RepoSignals:
         prompt = (
             f"Is the GitHub project {name} open to newcomers: would a good first pull request from an outside contributor, "
             "someone the maintainers don't know, get looked at and merged?\n"
-            "- closed: only when it says so in writing: its contributing guide, its PR template or its maintainers (in the "
-            "reviews below) say outside PRs aren't accepted, are turned off, or are closed automatically (limited to "
-            "maintainers, staff, vouched or invited contributors), as some company projects do. It is closed however many "
-            "were merged before: the rule may be new.\n"
+            "- closed: only when it says so in writing: its contributing guide, its PR template, its AGENTS.md or its "
+            "maintainers (in the reviews below) say outside PRs aren't accepted, are turned off, or are closed automatically "
+            "(limited to maintainers, staff, vouched or invited contributors), as some company projects do. Also when its "
+            "written rules leave nothing for us: we are an AI agent that fixes issues other people opened and holds no GitHub "
+            "credentials, so rules asking outside contributors not to send fixes or features for issues they didn't open "
+            "themselves, or that every code PR be raised by a tool or pipeline running with the contributor's own GitHub "
+            "account (or carry an attestation only such a tool makes), close it to us. It is closed however many were merged "
+            "before: the rule may be new.\n"
             "- welcome: everything else. The numbers below (stars per contributor, how few outside PRs were merged, slow "
             "replies) never make it closed on their own: a project that doesn't say it is closed is open to us.\n"
             "reason: one plain sentence, at most 160 characters, on what decided it (for closed, what the rule says).\n\n"

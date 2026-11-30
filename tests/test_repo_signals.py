@@ -969,6 +969,23 @@ def test_deepseek_reasonix_pr_template_reaches_the_newcomer_verdict(github, stor
     assert store.get("esengine/DeepSeek-Reasonix")["newcomer_verdict"]["verdict"] == "closed"
 
 
+def test_meshery_24470_rules_that_leave_nothing_for_our_prs_reach_the_newcomer_verdict(github, store):
+    # Every code PR there must be raised through the project's own pipeline tool, which pushes and opens it with the
+    # contributor's GitHub account (its AGENTS.md's first line); another project asks outsiders to fix only issues they
+    # opened. Both were welcome, and agents were given their issues one after another.
+    rule = "Every PR that changes code must be raised via no-mistakes, which pushes the branch and opens the PR itself."
+    github["repo"]["agentsFile"] = {"text": f"# Agents\n{rule}\n"}
+
+    signals = asyncio.run(store.fetch("acme/tool", judged=False))
+    assert f"=== AGENTS.md (the start of it)\n# Agents\n{rule}" in signals["_contributing_text"]
+
+    asyncio.run(store.refresh("acme/tool"))
+    asked = [prompt for kind, prompt in github["prompts"] if kind == "verdict"][0]
+    assert rule in asked
+    assert "rules asking outside contributors not to send fixes or features for issues they didn't open themselves" in asked
+    assert "every code PR be raised by a tool or pipeline running with the contributor's own GitHub account" in asked
+
+
 @pytest.mark.parametrize(
     "contributors, line",
     [
