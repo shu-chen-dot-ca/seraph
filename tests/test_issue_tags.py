@@ -13,9 +13,10 @@ import json
 import types
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
-from github_searcher import issue_tags
+from github_searcher import issue_tags, search
 from github_searcher.issue_tags import (
     BIG_LINES,
     BODY_CHARS,
@@ -314,6 +315,44 @@ def test_triage_label_leaves_a_fixed_issue_fixed(tags, github, answer):
 
     assert tags.all()["owner/repo#7"]["status"] == "fixed"
     assert tags.all()["owner/repo#7"]["merge"] == "fixed"
+
+
+def test_openclaw_206820_a_pr_its_comments_name_is_shown_with_who_named_it(tags, github, prompts):
+    # Someone else's open pull request fixed it, opened a day before the issue and never linking it: only the project's
+    # triage bot named it, in its comment ("Complete https://github.com/.../pull/206128"), and an agent was given the issue.
+    github["i7"]["latest"] = {"totalCount": 1, "nodes": [{
+        "body": "Next step: complete https://github.com/owner/repo/pull/90 before considering this issue fixed.",
+        "createdAt": "2026-11-28T21:00:00Z", "authorAssociation": "NONE", "author": {"login": "triagebot", "__typename": "Bot"},
+    }]}
+    github["mentioned"][90] = {"__typename": "PullRequest", "title": "Fix the crash on empty files", "state": "OPEN", "updatedAt": "2026-11-27T10:00:00Z", "author": {"login": "someone"}}
+
+    asyncio.run(tags.tag_batch("owner/repo", [7]))
+
+    assert 'A comment by triagebot names pull request #90 ("Fix the crash on empty files") by someone: still open, last updated 2026-11-27.' in prompts[0]
+    assert "An open pull request a comment names as its fix or the way to fix it" in prompts[0]
+
+
+def test_openclaw_206820_the_prs_its_comments_link_are_looked_up(monkeypatch, github):
+    github["i7"]["latest"] = {"totalCount": 1, "nodes": [{
+        "body": "Complete https://github.com/owner/repo/pull/90 and #91.", "createdAt": "2026-11-28T21:00:00Z",
+        "authorAssociation": "NONE", "author": {"login": "triagebot", "__typename": "Bot"},
+    }]}
+    asked = []
+
+    def request(method, url, json=None, timeout=None):
+        asked.append(json["query"])
+        data = {"data": {"repository": {**github, "yourMerged": None}}}
+        if len(asked) == 2:
+            data = {"data": {"repository": {"id": "R_1", "p90": {"__typename": "PullRequest", "title": "Fix it", "state": "OPEN"}}, "n7": {"nodes": []}}}
+        return httpx.Response(200, json=data, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(search.BALANCER, "request", request)
+
+    repository = search.get_issues_for_tags("owner", "repo", [7], None)
+
+    assert "p90: issueOrPullRequest(number: 90)" in asked[1]
+    assert "p91: issueOrPullRequest(number: 91)" in asked[1]
+    assert repository["mentioned"][90]["title"] == "Fix it"
 
 
 def test_orca_50889_an_issue_opened_less_than_a_day_ago_waits(tags, github):

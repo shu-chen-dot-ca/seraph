@@ -393,10 +393,12 @@ fragment TagComment on IssueComment { body createdAt authorAssociation author { 
 """ + TAG_PULL_FRAGMENT
 
 
-# "#723" in an issue's description: a pull request or issue of the same repo (not owner/name#723, not a link's #part).
+# "#723" in an issue's description or comments: a pull request or issue of the same repo (not owner/name#723, not a
+# link's #part). Its link (https://github.com/owner/name/pull/723) names it too: get_issues_for_tags makes that one for
+# the repo.
 MENTION = re.compile(r"(?<![\w/#])#(\d+)\b")
 # get_issues_for_tags looks up at most this many of those for one batch.
-MENTIONED_LIMIT = 40
+MENTIONED_LIMIT = 100
 # And at most this many pull requests that name each issue's number, the best matches of GitHub's search, as read_issue
 # finds them.
 NAMED_LIMIT = 5
@@ -406,8 +408,9 @@ def get_issues_for_tags(owner: str, repo: str, numbers: list[int], login: str | 
     # Never cached: an issue is tagged again because it changed. Returns the repository node: its description,
     # stars and language, each issue as i<number>, None when it is gone or a pull request, yourMerged: how many
     # pull requests by login the repo merged (None without a login), mentioned: the pull requests and issues of the
-    # repo the issues' descriptions mention (MENTION), {number: {"__typename", "title", "state"}}, an issue's with
-    # closedByPullRequestsReferences (the pull requests that would close it, open ones only), and named: by issue number,
+    # repo the issues' descriptions and comments mention (MENTION, or a link), {number: {"__typename", "title", "state"}},
+    # a pull request's with its author and when it was last updated, an issue's with closedByPullRequestsReferences (the
+    # pull requests that would close it, open ones only), and named: by issue number,
     # the pull requests of the repo that name that number in their text (TagPull, with body), at most NAMED_LIMIT.
     aliases = ""
     for number in numbers:
@@ -443,20 +446,25 @@ def get_issues_for_tags(owner: str, repo: str, numbers: list[int], login: str | 
 
     # The mentioned pull requests and issues, in one more call: an issue that builds on one still open
     # (a follow-up from its review, the work of another issue whose pull request isn't merged yet) isn't ready until it is.
+    # The comments' too: a maintainer or the project's triage bot names the open pull request that fixes it there, one
+    # that never links the issue ("Complete https://github.com/owner/name/pull/723").
     repository["mentioned"] = {}
     mentioned = []
+    link = re.compile(rf"github\.com/{re.escape(owner)}/{re.escape(repo)}/(?:pull|issues)/(\d+)", re.IGNORECASE)
     for number in numbers:
         issue = repository.get(f"i{number}")
         if issue is None:
             continue
-        for found in MENTION.findall(issue["body"] or ""):
-            if int(found) not in mentioned:
-                mentioned.append(int(found))
+        texts = [issue["body"] or ""] + [comment["body"] for comment in issue["earliest"]["nodes"] + issue["latest"]["nodes"]]
+        for text in texts:
+            for found in MENTION.findall(text) + link.findall(text):
+                if int(found) not in mentioned and int(found) != number:
+                    mentioned.append(int(found))
     aliases = ""
     for number in mentioned[:MENTIONED_LIMIT]:
         aliases += (
-            f" p{number}: issueOrPullRequest(number: {number}) {{ __typename ... on PullRequest {{ title state }} ... on Issue {{ title state "
-            "closedByPullRequestsReferences(first: 5) { nodes { number state author { login } } } } }"
+            f" p{number}: issueOrPullRequest(number: {number}) {{ __typename ... on PullRequest {{ title state updatedAt author {{ login }} }} "
+            "... on Issue { title state closedByPullRequestsReferences(first: 5) { nodes { number state author { login } } } } }"
         )
     # In the same call, the pull requests that name each issue's number in their text, the way read_issue finds them
     # ("repo:owner/name is:pr 4652"): GitHub doesn't tie every one to the issue (WeKnora#4655 said "Closes #4652", was

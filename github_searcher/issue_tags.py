@@ -89,7 +89,8 @@ COMMENT_CHARS (a bot's to BOT_CHARS) by keeping its start and its end, where a c
 until a maintainer accepts the direction"). It also sees every pull request tied to the issue, open, closed or merged:
 the ones that say they close it, and the ones that only mention it or were linked by hand, each with its last
 comment (often why it was closed), and the pull requests and issues its description mentions (search.py MENTION), with
-their state (an issue's with the open pull requests that would close it). Without those, a claim followed by a pull request that was then rejected
+their state (an issue's with the open pull requests that would close it), and the pull requests its comments name, with
+who named them (a triage bot or a maintainer often points there to the open one that fixes it, which never linked it). Without those, a claim followed by a pull request that was then rejected
 looked like a claim with no pull request at all. Each pull request shows its title; the ones GitHub didn't tie to it that
 name its number in their text (search.py NAMED_LIMIT, GitHub's best matches) show the start of their description too
 (PULL_BODY_CHARS): most name the number for something else, and Claude counts one only when it is about this issue.
@@ -639,6 +640,26 @@ class IssueTags:
                 elif pull["state"] == "CLOSED":
                     state = "closed without merging"
                 text += f"Its description mentions pull request #{mention} (\"{pull['title']}\"): {state}.\n"
+            # The pull requests its comments name (#723, or their link) and not listed above: a maintainer or the project's
+            # triage bot names the open one that fixes it there, often one that never links the issue (it was given out
+            # while the triage bot's comment said to complete another person's pull request).
+            link = re.compile(rf"github\.com/{re.escape(full_name)}/(?:pull|issues)/(\d+)", re.IGNORECASE)
+            for comment in issue["earliest"]["nodes"] + issue["latest"]["nodes"]:
+                commenter = comment["author"]["login"] if comment["author"] else "ghost"
+                for mention in MENTION.findall(comment["body"]) + link.findall(comment["body"]):
+                    pull = data["mentioned"].get(int(mention))
+                    if pull is None or pull["__typename"] != "PullRequest" or int(mention) in said or int(mention) == number:
+                        continue
+                    if (full_name, int(mention)) in pulls:
+                        continue
+                    said.append(int(mention))
+                    pull_author = (pull.get("author") or {}).get("login", "ghost")
+                    state = f"still open, last updated {(pull.get('updatedAt') or '')[:10]}"
+                    if pull["state"] == "MERGED":
+                        state = "merged"
+                    elif pull["state"] == "CLOSED":
+                        state = "closed without merging"
+                    text += f"A comment by {commenter} names pull request #{mention} (\"{pull['title']}\") by {pull_author}: {state}.\n"
             text += "\n" + (body[:BODY_CHARS] if body else "(no description)")
             # The template's part about the author fixing it, when the cut left it out.
             if len(body) > BODY_CHARS:
@@ -746,7 +767,10 @@ class IssueTags:
                 "they wait for a maintainer to confirm first, or say they will /claim it then), a commenter claimed it and was not "
                 "turned down, a maintainer gave it to someone, or one of its pull requests is open and alive. A claim in the comments holds for "
                 "about two months even with no pull request yet, unless that person gave up or a maintainer opened it to others; "
-                "an open pull request untouched for months doesn't count.\n"
+                "an open pull request untouched for months doesn't count, unless a maintainer or the project's triage bot points to "
+                "it as the way to fix this issue. An open pull request a comment names as its fix or the way to fix it (listed "
+                "under the issue: 'complete #n', 'fixed by #n', 'resolve the conflicts in #n first'), even one that never links "
+                "the issue, is someone on it too.\n"
                 "  A fix posted in the issue's description or in a comment counts too, even with no pull request of theirs tied "
                 "to the issue: a branch or commit in someone's fork, a patch, the whole change or its test pasted ('my account is "
                 "blocked', 'happy for a maintainer to open a PR from it'). Someone did the work, and a newcomer shouldn't build on it or race it: assigned, like a "
