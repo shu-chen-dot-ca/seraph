@@ -867,9 +867,10 @@ class GithubAccount:
         base_sha = draft["base_sha"]
         if repo == "" or not number.isdigit() or base_sha == "":
             raise SendError("This draft doesn't say which PR or commit it is for. Reply to the agent to draft it again.")
-        # Only the agent's own commits go out (the user's rule), as for a new PR.
+        # Only the agent's own commits go out (the user's rule), as for a new PR, and in a rebase the commits someone else
+        # (a maintainer) had on the PR already, as theirs.
         for each in draft["commits"]:
-            if not each["own"]:
+            if not each["own"] and not each.get("on_pr"):
                 raise SendError(
                     f"The commit {each['sha'][:10]} is by {each['author']['name']}, not the agent, and nobody else's work goes out "
                     "with your name. Reply to the agent to redo the fix on its own and draft it again."
@@ -938,6 +939,10 @@ class GithubAccount:
                     lines.append(line)
                 message = "\n".join(lines)
                 payload = {"message": message, "tree": each_tree, "parents": [commit], "author": you, "committer": you}
+                # Someone else's that was on the PR already (a maintainer's): it stays theirs, message and all, as a rebase
+                # keeps it; you only commit it again.
+                if each.get("on_pr"):
+                    payload = {"message": each["message"], "tree": each_tree, "parents": [commit], "author": each["author"], "committer": you}
                 response = client.post(f"/repos/{fork}/git/commits", json=payload)
                 response.raise_for_status()
                 commit = response.json()["sha"]

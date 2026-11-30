@@ -653,6 +653,31 @@ def test_rebase_force_pushes_only_while_the_branch_is_where_the_agent_saw_it(acc
     assert [path for method, path, body in github.requests if path.endswith("/comments")] == []
 
 
+def test_opencodex_8881_a_rebase_sends_a_maintainers_commit_on_the_pr_as_theirs(account, inbox, github, client):
+    # A maintainer's commit on the user's PR, kept in the agent's rebase: it goes out as theirs, its message as it is.
+    rebase_of = "r" * 40
+    github.answers[("GET", f"/repos/{PROJECT}/pulls/40")] = (200, {**PULL, "head": {**PULL["head"], "sha": rebase_of}})
+    github.answers[("GET", f"/repos/{FORK}/git/ref/heads/fix-help")] = (200, {"object": {"sha": rebase_of}})
+    github.answers[("PATCH", f"/repos/{FORK}/git/refs/heads/fix-help")] = (200, {})
+    theirs = {
+        **SECOND,
+        "message": "chore(cli): bump the version\n\nSigned-off-by: Mai Ntainer <mai@example.com>\n",
+        "author": {"name": "Mai Ntainer", "email": "mai@example.com", "date": "2026-11-11T10:00:00+00:00"},
+        "own": False,
+        "on_pr": True,
+    }
+    rebase = inbox.create("pr", "agent-1", "fix(cli): list --verbose", "", repo=PROJECT, target=PR, diff=DIFF,
+                          base="origin/main", base_sha=BASE_SHA, commits=[FIRST, theirs], update_of=PR, rebase_of=rebase_of)
+
+    account.send_update(client, ACCOUNT, inbox.get(rebase["id"]))
+
+    made = [body for method, path, body in github.requests if method == "POST" and path.endswith("/git/commits")]
+    assert made[0]["author"] == YOU
+    assert made[1]["author"] == theirs["author"]
+    assert made[1]["committer"] == YOU
+    assert made[1]["message"] == theirs["message"]
+
+
 def test_rebase_pushes_nothing_when_the_branch_moved_meanwhile(account, inbox, github, client):
     rebase_of = "r" * 40
     github.answers[("GET", f"/repos/{PROJECT}/pulls/40")] = (200, {**PULL, "head": {**PULL["head"], "sha": rebase_of}})
