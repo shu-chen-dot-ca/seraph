@@ -85,9 +85,11 @@ def start(record: VMRecord, agent_id: str, desktop: int, kind: str, command: str
     if kind == "tests":
         script = "set -o pipefail; " + script
     script += WATCH.format(log=log, pid=f"{RUNS_DIR}/watch-{agent_id}.pid")
-    # The newline ends a comment on the command's last line. The exit code is written last, with when the run started and
+    # The newline ends a comment on the command's last line. The command runs in a subshell, so an exit in it (`...; exit
+    # $rc`, to pass on an exit code it saved) ends only that: it ended the whole script before, and a run whose every step
+    # passed was reported as ended without finishing. The exit code is written last, with when the run started and
     # ended: once that file is there, the run is over.
-    inner = f"{{ {command}\n}}"
+    inner = f"( {command}\n)"
     if folder:
         inner = f"cd {folder} && {inner}"
     script += f"{{ {inner}\n}} > {log} 2>&1; code=$?; echo $code $start $(date +%s) > {exit_file}"
