@@ -862,7 +862,9 @@ class GithubAccount:
     def send_update(self, client: httpx.Client, account: dict, draft: dict) -> dict:
         """The agent's next version of your open PR: its commits on top of the PR's newest commit, the PR's branch moved
         to them (no force), then the body posted on the PR as your comment. A rebase (rebase_of): its commits on
-        base_sha instead, and the branch force-moved to them, only while it is still at rebase_of."""
+        base_sha instead, and the branch force-moved to them, only while it is still at rebase_of. A merge version (its
+        first commit has merge_of): that commit goes out as a merge of the PR's newest commit and the merged one, its tree
+        the merged commit's with its change, and the diff is from the merged commit too."""
         repo, _, number = (draft["update_of"] or "").rpartition("#")
         base_sha = draft["base_sha"]
         if repo == "" or not number.isdigit() or base_sha == "":
@@ -910,11 +912,24 @@ class GithubAccount:
             response = client.get(f"/repos/{fork}/git/commits/{base_sha}")
         response.raise_for_status()
         base_tree = response.json()["tree"]["sha"]
+        # A merge version (its first commit merges a commit of the branch the PR goes into, work_tools.py draft_pr): its
+        # change is on that commit's tree, as the diff you reviewed is.
+        merge_of = None
+        change_tree = base_tree
+        if draft["commits"] and draft["commits"][0].get("merge_of"):
+            merge_of = draft["commits"][0]["merge_of"]
+            self.step = "reading the commit the new version merges"
+            response = client.get(f"/repos/{fork}/git/commits/{merge_of}")
+            if response.status_code == 404:
+                client.post(f"/repos/{fork}/merge-upstream", json={"branch": pull["base"]["ref"]})
+                response = client.get(f"/repos/{fork}/git/commits/{merge_of}")
+            response.raise_for_status()
+            change_tree = response.json()["tree"]["sha"]
 
         body = self.pictures(client, account, fork, draft)
         # Exactly the diff you reviewed: where the commits must end.
         self.step = "building the change you reviewed"
-        tree = self.tree(client, fork, base_tree, draft["diff"])
+        tree = self.tree(client, fork, change_tree, draft["diff"])
         you = {"name": account["name"], "email": f"{account['id']}+{account['login']}@users.noreply.github.com"}
 
         # The agent's commits as it made them, each on the last, starting at the PR's newest commit.
@@ -924,7 +939,12 @@ class GithubAccount:
             for index, each in enumerate(draft["commits"]):
                 self.step = f"replaying commit {index + 1} of {len(draft['commits'])} ({each['sha'][:10]})"
                 each_tree = commit_tree
-                if each["diff"].strip() != "":
+                parents = [commit]
+                if each.get("merge_of"):
+                    # The merge: the merged commit's tree with its change, and both commits as its parents.
+                    each_tree = self.tree(client, fork, change_tree, each["diff"])
+                    parents = [commit, each["merge_of"]]
+                elif each["diff"].strip() != "":
                     each_tree = self.tree(client, fork, commit_tree, each["diff"])
                 message = each["message"]
                 if each["vm_email"] != "":
@@ -938,16 +958,20 @@ class GithubAccount:
                         line = f"Signed-off-by: {you['name']} <{you['email']}>"
                     lines.append(line)
                 message = "\n".join(lines)
-                payload = {"message": message, "tree": each_tree, "parents": [commit], "author": you, "committer": you}
+                payload = {"message": message, "tree": each_tree, "parents": parents, "author": you, "committer": you}
                 # Someone else's that was on the PR already (a maintainer's): it stays theirs, message and all, as a rebase
                 # keeps it; you only commit it again.
                 if each.get("on_pr"):
-                    payload = {"message": each["message"], "tree": each_tree, "parents": [commit], "author": each["author"], "committer": you}
+                    payload = {"message": each["message"], "tree": each_tree, "parents": parents, "author": each["author"], "committer": you}
                 response = client.post(f"/repos/{fork}/git/commits", json=payload)
                 response.raise_for_status()
                 commit = response.json()["sha"]
                 commit_tree = each_tree
         except SendError:
+            # A merge goes out as a merge or not at all: one commit would put what the merged branch gained on the PR as
+            # your change.
+            if merge_of is not None:
+                raise
             # They don't replay (a binary file in one, say): one commit then.
             commit = base_sha
             commit_tree = base_tree

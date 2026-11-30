@@ -678,6 +678,25 @@ def test_opencodex_8881_a_rebase_sends_a_maintainers_commit_on_the_pr_as_theirs(
     assert made[1]["message"] == theirs["message"]
 
 
+def test_opencodex_8881_a_merge_version_goes_out_as_a_merge(account, inbox, github, client):
+    # The maintainer asked for a merge of the branch the PR goes into, not a rebase: the merge goes out with both parents,
+    # on the merged commit's tree, then the agent's commit on top, and the branch only moves forward.
+    merged = "f" * 40
+    github.answers[("GET", f"/repos/{PROJECT}/pulls/40")] = (200, PULL)
+    github.answers[("GET", f"/repos/{FORK}/git/commits/{merged}")] = (200, {"tree": {"sha": "tree-base"}})
+    github.answers[("PATCH", f"/repos/{FORK}/git/refs/heads/fix-help")] = (200, {})
+    merge = {**FIRST, "sha": "m" * 40, "message": "Merge branch 'main' into fix-help\n", "merge_of": merged}
+    update = inbox.create("pr", "agent-1", "fix(cli): bump the version", "", repo=PROJECT, target=PR, diff=DIFF,
+                          base="fix-help", base_sha=BASE_SHA, commits=[merge, SECOND], update_of=PR)
+
+    sent = account.send_update(client, ACCOUNT, inbox.get(update["id"]))
+
+    made = [body for method, path, body in github.requests if method == "POST" and path.endswith("/git/commits")]
+    assert [each["parents"] for each in made] == [[BASE_SHA, merged], ["commit-1"]]
+    assert [body for method, path, body in github.requests if method == "PATCH"] == [{"sha": "commit-2", "force": False}]
+    assert sent["commit"] == "commit-2"
+
+
 def test_rebase_pushes_nothing_when_the_branch_moved_meanwhile(account, inbox, github, client):
     rebase_of = "r" * 40
     github.answers[("GET", f"/repos/{PROJECT}/pulls/40")] = (200, {**PULL, "head": {**PULL["head"], "sha": rebase_of}})
