@@ -5,9 +5,10 @@ made the first time by Agents.give_review), which checks them in the author's fo
 project is set up and built. Only an agent whose record's role is "reviewer" gets these (agent.py):
 - review_read: a PR draft it was given to review, as the user would see it (title, text, overview with its checklist,
   commits, diff, the test runs, the evidence with its pictures as pictures), the repo's AI policy now and what it means
-  for the PR's text (only a disclose repo's PRs say AI helped), and, while it holds the VM, the diff in
-  ~/review-<draft id>.diff, with how to check the author's folder still has the draft's code. A big diff comes in parts
-  (part), the draft's text first;
+  for the PR's text (only a disclose repo's PRs say AI helped), what the user asked the author about that PR, issue or
+  job in their own words (their chat with the author and the job's instructions: they win over the general rules), and,
+  while it holds the VM, the diff in ~/review-<draft id>.diff, with how to check the author's folder still has the
+  draft's code. A big diff comes in parts (part), the draft's text first;
 - review_done: pass (the draft goes to the user's Inbox) or changes (back to its author, with the notes),
   through Agents.review_finished.
 
@@ -31,6 +32,8 @@ from sandbox.vms import VMsError
 # of its diff first, then the rest of the diff (a 23-file rebase's 78,000 characters were more than one tool answer may
 # be: Claude Code put them in a file the reviewer has no tool to open, and its text and checklist were never seen).
 REVIEW_PART_CHARS = 40_000
+# How many of the user's own words on the draft's PR, issue or job it shows: the newest.
+USER_ASKED = 5
 # The evidence's picture types, by file ending (inbox_api.py serves the same).
 PICTURE_TYPES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
 
@@ -53,8 +56,9 @@ class ReviewTools:
                 "Read a PR draft you were given to review (draft_...): its title and text as they would go to GitHub, the "
                 "overview for the user (with the author's checklist of every point asked, and the cases it also tested), its "
                 "commits, the diff, the test runs and the evidence, with the pictures, and the repo's AI policy as it is now "
-                "with what it means for the PR's text (ai_policy: only a disclose repo's PRs say AI helped). A big diff comes "
-                "in parts: the first has the rest "
+                "with what it means for the PR's text (ai_policy: only a disclose repo's PRs say AI helped). user_asked is "
+                "what the user asked the author about this PR, its issue or its job, in their own words: it wins over the "
+                "general rules, so never send a draft back for doing it. A big diff comes in parts: the first has the rest "
                 "and says how many there are, part 2 and on the rest of the diff. While you hold the VM, the whole diff is "
                 "also put in ~/review-<draft id>.diff, to apply on the commit it starts from (base_sha).",
                 {
@@ -95,9 +99,11 @@ class ReviewTools:
         if draft["review"] is None or draft["review"]["agent"] != self.agent_id:
             return {"content": [{"type": "text", "text": f"{draft['id']} wasn't given to you to review."}], "is_error": True}
         tests = {"before": None, "after": None}
+        job = None
         if draft["job"] is not None:
             try:
-                tests = self.agents.jobs.get(draft["job"])["tests"]
+                job = self.agents.jobs.get(draft["job"])
+                tests = job["tests"]
             except KeyError:
                 pass
         author = self.agents.agents.get(draft["agent"])
@@ -138,6 +144,24 @@ class ReviewTools:
                     "missing. This is the repo's tag now: go by it, not by older drafts or PRs."
                 )
             report["ai_policy"] = {"tag": policy, "rule": rule}
+        # What the user asked the author about this PR, its issue or its job, in their own words: the job's instructions and
+        # their chat messages that name one of them. It wins over the general rules (a reviewer sent back a new version the
+        # user had asked for in chat: "nobody on the PR asked for it").
+        asked = []
+        if job is not None and job["instructions"]:
+            asked.append({"at": job["created_at"], "text": job["instructions"]})
+        names = []
+        for thread in [draft["update_of"], draft["target"], draft["replaces"]]:
+            if thread is not None and "#" in thread:
+                repo, _, number = thread.rpartition("#")
+                names += [thread.lower(), f"github.com/{repo}/pull/{number}".lower(), f"github.com/{repo}/issues/{number}".lower()]
+        if draft["job"] is not None:
+            names.append(draft["job"])
+        for entry in getattr(author, "history", []):
+            if entry.get("type") == "user" and any(name in entry["text"].lower() for name in names):
+                asked.append({"at": entry.get("time"), "text": entry["text"]})
+        report["user_asked"] = asked[-USER_ASKED:]
+
         # In parts: the report and as much of the diff as fits first, then the rest of the diff.
         head = json.dumps(report) + "\n\nThe diff:\n"
         first = max(REVIEW_PART_CHARS - len(head), 0)

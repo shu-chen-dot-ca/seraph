@@ -1,7 +1,8 @@
 """A reviewer agent's tools (github_searcher/agent/review_tools.py): what review_read shows of a PR draft.
 
 A big draft comes in parts, its text first (vimeo/psalm#15023's 78,000 characters were more than one tool answer may
-be). The Inbox and the jobs are kept in pytest's temporary folder, never in DATA_DIR; no VM is held,
+be), and the user's own words on the draft's PR or job come with it (openclaw/openclaw#205130 was sent back for doing what
+the user asked in chat). The Inbox and the jobs are kept in pytest's temporary folder, never in DATA_DIR; no VM is held,
 so nothing runs in one."""
 
 import asyncio
@@ -69,3 +70,20 @@ def test_psalm_15023_a_big_draft_comes_in_parts_its_text_first(agents, reviewer)
     assert text.split("\n\nThe diff:\n")[1].split("\n\n[The diff goes on")[0] + rest == diff
 
     assert asyncio.run(reviewer.review_read({"draft_id": draft_id, "part": 4}))["is_error"] is True
+
+
+def test_openclaw_205130_the_reviewer_sees_what_the_user_asked_in_chat(agents, reviewer):
+    # The user asked agent-1 in chat for the inline XML form as a new version of the PR; its reviewer, who never saw that,
+    # sent the draft back: "Nobody on the PR asked for it".
+    asked = "Fix the XML form too, as a new version of owner/proj#40, then ask for one re-review."
+    agents.agents["agent_1"].history = [
+        {"type": "user", "text": "How is it going with the other repo?", "time": "2026-11-26T15:00:00+00:00"},
+        {"type": "user", "text": asked, "time": "2026-11-26T15:21:25+00:00"},
+        {"type": "system", "text": "New job on owner/proj#40", "time": "2026-11-27T01:19:38+00:00"},
+    ]
+    draft_id, job_id = draft_for_review(agents, "diff --git a/a.py b/a.py\n+fixed\n", instructions="Keep the PR's title.")
+
+    answer = asyncio.run(reviewer.review_read({"draft_id": draft_id}))
+    report = json.loads(answer["content"][0]["text"].split("\n\nThe diff:\n")[0])
+
+    assert [each["text"] for each in report["user_asked"]] == ["Keep the PR's title.", asked]
