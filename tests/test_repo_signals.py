@@ -781,6 +781,19 @@ def test_koreader_16409_writing_it_yourself_is_no_ai_to_claude(github, store):
     assert signals["ai_policy"]["tag"] == "no_ai"
 
 
+def test_scipy_26857_a_page_whose_address_names_an_ai_policy_is_read(github, store):
+    # Its PR template only asks to disclose AI, and links its AI policy, which bans AI-written descriptions, from a line
+    # that never says "AI": the page wasn't read, and the policy was disclose.
+    page = "https://scipy.github.io/devdocs/dev/conduct/ai_policy.html"
+    github["repo"]["prTemplate"] = {"text": f"If AI was used, please disclose the tools used.\nSee {page} for the details.\n"}
+    github["pages"][page] = ("text/html; charset=utf-8", "<p>In explaining your contribution, do not use AI to automatically generate descriptions.</p>\n")
+
+    signals = asyncio.run(store.fetch("acme/tool", judged=False))
+
+    assert github["fetched"] == [page]
+    assert "do not use AI to automatically generate descriptions" in signals["_policy_text"]
+
+
 def test_policy_links_never_reach_this_computer_or_its_network(github, store):
     github["repo"]["contributing"] = {"text": "Our AI policy: https://127.0.0.1/ai-policy and https://localhost/ai-policy and https://192.168.1.10/ai-policy\n"}
 

@@ -87,8 +87,8 @@ what reviewers often ask for, from the fixed list ASKS (so repos compare and ran
 again at most every ATMOSPHERE_DAYS days, or sooner when asks_for is from before ASKS. None until first judged.
 
 ai_policy comes from the files where projects say it (POLICY_FILES), the organization's AI_POLICY.md (in its .github
-repo, for all its repos) and the policy or guide pages the lines about AI link to (POLICY_LINKS). Code finds the lines
-that mention AI, and
+repo, for all its repos) and the policy or guide pages the lines about AI link to, or that any line links to by an
+address that names an AI policy (POLICY_ADDRESS; at most POLICY_LINKS pages). Code finds the lines that mention AI, and
 the ones asking contributors to write something themselves (OWN_WRITING: a PR template's "may be closed if you did not
 write the description yourself" says nothing of AI); the files made for AI tools are read whole. Claude reads them, with
 the atmosphere's summary of how reviews of outside PRs go, and names the stance, the strictest rule deciding:
@@ -173,6 +173,8 @@ AI_WORDS = re.compile(r"\bAI\b|\bA\.I\.|(?i:\bllms?\b|chatgpt|copilot|\bgenai\b|
 # if you did not write the description yourself", "we ask you to write pull request descriptions and discussion comments
 # on your own". Read like a line about AI.
 OWN_WRITING = re.compile(r"(?i)\bwr(?:ite|ote|itten|iting)\b.{0,80}\b(?:yourself|your own|by (?:a )?human|by hand)\b")
+# A policy page by its address, linked from a line that may not say "AI" (".../conduct/ai_policy.html", ".../llm-usage").
+POLICY_ADDRESS = re.compile(r"(?i)ai[_-]?polic|\bllm|genai|generative[_-]ai|\bai[_-](?:usage|use|contribution|assist)")
 # AI code reviewers' bot logins (GitHub apps): CodeRabbit, Copilot, Gemini Code Assist, Sourcery, Greptile, Cursor's
 # Bugbot, Qodo, Ellipsis, Korbit, Bito, CodeAnt, Claude, Codex, Devin, Amazon Q, cubic, Entelligence, LlamaPReview.
 AI_REVIEWERS = re.compile(
@@ -209,7 +211,7 @@ POLICY_FILE_CHARS = 8000
 # guide's [AI-assisted contributions] section explains what we expect", where the page says "You don't need to say that
 # you did"): at most POLICY_LINKS, each with at most PAGE_LINES of its lines about AI.
 POLICY_LINKS = 3
-PAGE_LINES = 20
+PAGE_LINES = 50
 CONTRIBUTING_FILES = ["contributing", "contributingRst", "githubContributing", "docsContributing"]
 PR_TEMPLATE_FILES = ["prTemplate", "prTemplateLower"]
 POLICY_TAGS = ["welcome", "disclose", "no_ai", "unclear", "none"]
@@ -218,8 +220,8 @@ POLICY_TAGS = ["welcome", "disclose", "no_ai", "unclear", "none"]
 # AI link to are read too; harper, nextcloud, rust-clippy. 4: a guide the lines about AI point to is read too, allowing AI
 # with no need to say so is welcome, an AI section of the PR template that asks for no disclosure isn't disclose, and
 # maintainers closing PRs that look AI-made make it unclear; bulwarkmail, kestra, hydro. 5: rules that the contributor
-# writes a PR's description or comments themselves are read too, with no word on AI: they were disclose or none, and
-# no_ai in writing).
+# writes a PR's description or comments themselves are read too, with no word on AI, and so is a page whose address
+# names an AI policy, from any line, and more of each page: they were disclose or none, and no_ai in writing).
 POLICY_VERSION = 5
 TONES = ["warm", "neutral", "strict", "curt"]
 # What reviewers ask contributors for, and what each means (for Claude; the frontend has labels for them).
@@ -733,13 +735,11 @@ class RepoSignals:
                 continue
             text = blob["text"]
             for line in text.splitlines():
-                if not AI_WORDS.search(line):
-                    continue
-                if "polic" not in line.lower() and "guide" not in line.lower() and "rules" not in line.lower():
-                    continue
                 for address in re.findall(r"https://[^\s<>\"'`)\]]+", line):
-                    if address not in links:
-                        links.append(address)
+                    says_policy = "polic" in line.lower() or "guide" in line.lower() or "rules" in line.lower()
+                    if (AI_WORDS.search(line) and says_policy) or POLICY_ADDRESS.search(address):
+                        if address not in links:
+                            links.append(address)
             if key in WHOLE_POLICY_FILES:
                 excerpts.append(f"=== {path} (the start of it)\n{text[:POLICY_FILE_CHARS]}")
                 files.append(path)
