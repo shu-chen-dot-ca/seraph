@@ -6,7 +6,8 @@ project is set up and built. Only an agent whose record's role is "reviewer" get
 - review_read: a PR draft it was given to review, as the user would see it (title, text, overview with its checklist,
   commits, diff, the test runs, the evidence with its pictures as pictures), the repo's AI policy now and what it means
   for the PR's text (only a disclose repo's PRs say AI helped), and, while it holds the VM, the diff in
-  ~/review-<draft id>.diff, with how to check the author's folder still has the draft's code;
+  ~/review-<draft id>.diff, with how to check the author's folder still has the draft's code. A big diff comes in parts
+  (part), the draft's text first;
 - review_done: pass (the draft goes to the user's Inbox) or changes (back to its author, with the notes),
   through Agents.review_finished.
 
@@ -26,8 +27,10 @@ from github_searcher.agent.work_tools import EMOJI, NO_EMOJI
 from github_searcher.jobs import EVIDENCE_DIR
 from sandbox.vms import VMsError
 
-# review_read shows this much of a draft's diff; the rest is in the VM's file.
-REVIEW_DIFF_CHARS = 150_000
+# review_read answers in parts of at most this many characters: the draft's text, overview and evidence with the start
+# of its diff first, then the rest of the diff (a 23-file rebase's 78,000 characters were more than one tool answer may
+# be: Claude Code put them in a file the reviewer has no tool to open, and its text and checklist were never seen).
+REVIEW_PART_CHARS = 40_000
 # The evidence's picture types, by file ending (inbox_api.py serves the same).
 PICTURE_TYPES = {"jpg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
 
@@ -50,9 +53,15 @@ class ReviewTools:
                 "Read a PR draft you were given to review (draft_...): its title and text as they would go to GitHub, the "
                 "overview for the user (with the author's checklist of every point asked, and the cases it also tested), its "
                 "commits, the diff, the test runs and the evidence, with the pictures, and the repo's AI policy as it is now "
-                "with what it means for the PR's text (ai_policy: only a disclose repo's PRs say AI helped). While you hold "
-                "the VM, the whole diff is also put in ~/review-<draft id>.diff, to apply on the commit it starts from (base_sha).",
-                {"draft_id": str},
+                "with what it means for the PR's text (ai_policy: only a disclose repo's PRs say AI helped). A big diff comes "
+                "in parts: the first has the rest "
+                "and says how many there are, part 2 and on the rest of the diff. While you hold the VM, the whole diff is "
+                "also put in ~/review-<draft id>.diff, to apply on the commit it starts from (base_sha).",
+                {
+                    "type": "object",
+                    "properties": {"draft_id": {"type": "string"}, "part": {"type": "integer"}},
+                    "required": ["draft_id"],
+                },
             )(self.review_read),
             tool(
                 "review_done",
@@ -70,6 +79,8 @@ class ReviewTools:
 
     def describe(self, name: str, args: dict) -> str | None:
         """The chat's line for a call of these tools, or None for another tool."""
+        if name == "review_read" and isinstance(args.get("part"), int) and args["part"] > 1:
+            return f"Reading {args.get('draft_id')} to review it, part {args['part']}"
         if name == "review_read":
             return f"Reading {args.get('draft_id')} to review it"
         if name == "review_done":
@@ -91,7 +102,6 @@ class ReviewTools:
                 pass
         author = self.agents.agents.get(draft["agent"])
         diff = draft["diff"]
-        cut = len(diff) > REVIEW_DIFF_CHARS
         report = {
             "id": draft["id"],
             "author": author.name if author is not None else draft["agent"],
@@ -128,7 +138,26 @@ class ReviewTools:
                     "missing. This is the repo's tag now: go by it, not by older drafts or PRs."
                 )
             report["ai_policy"] = {"tag": policy, "rule": rule}
-        text = json.dumps(report) + "\n\nThe diff" + (f" (cut at {REVIEW_DIFF_CHARS:,} characters; all of it is in the VM's file)" if cut else "") + ":\n" + diff[:REVIEW_DIFF_CHARS]
+        # In parts: the report and as much of the diff as fits first, then the rest of the diff.
+        head = json.dumps(report) + "\n\nThe diff:\n"
+        first = max(REVIEW_PART_CHARS - len(head), 0)
+        pieces = [diff[:first]]
+        rest = diff[first:]
+        while rest:
+            pieces.append(rest[:REVIEW_PART_CHARS])
+            rest = rest[REVIEW_PART_CHARS:]
+        part = args.get("part") or 1
+        if not isinstance(part, int) or part < 1 or part > len(pieces):
+            text = f"{draft['id']} comes in {len(pieces)} parts: part is 1 to {len(pieces)}."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        if part > 1:
+            text = f"The diff of {draft['id']}, part {part} of {len(pieces)}:\n" + pieces[part - 1]
+            if part < len(pieces):
+                text += f"\n\n[The diff goes on: review_read with part {part + 1}.]"
+            return {"content": [{"type": "text", "text": text}]}
+        text = head + pieces[0]
+        if len(pieces) > 1:
+            text += f"\n\n[The diff goes on: it comes in {len(pieces)} parts, read on with review_read and part 2.]"
 
         # The diff as a file in the VM, while it holds one: to apply on base_sha and run the tests on.
         vm_name = self.record["target_vm"]
