@@ -14,6 +14,7 @@ import pytest
 
 from github_searcher import pr_tracking
 from github_searcher.pr_tracking import JUDGMENT_VERSION, PRTracking
+from github_searcher.search import READ_ISSUE_QUERY
 
 PR_ID = "acme/tool#42"
 # The draft whose Approve sent the PR: agent_1 follows it.
@@ -720,3 +721,10 @@ def test_off_means_no_agent_follows_it(github, tracking):
 def test_set_agent_takes_only_drafts_or_off(tracking):
     with pytest.raises(ValueError, match="Unknown mode"):
         tracking.set_agent(PR_ID, "auto", "agent_1")
+
+
+def test_local_deep_research_9402_a_pr_is_read_with_its_newest_reviews_and_when_each_was_sent():
+    # read_issue's PRs had their oldest 100 reviews, each at the time it was started: an approval started before our last
+    # version and sent after it looked older than that version.
+    assert "reviews(last: 100)" in READ_ISSUE_QUERY
+    assert "createdAt submittedAt" in READ_ISSUE_QUERY
