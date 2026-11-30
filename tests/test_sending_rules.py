@@ -32,6 +32,8 @@ PR = "owner/proj#40"
 ACCOUNT = {"token": "not-a-real-token", "login": "sam-example", "id": 1234, "name": "Sam Example", "scopes": ["repo"], "connected_at": "2026-11-01T00:00:00+00:00"}
 YOU = {"name": "Sam Example", "email": "1234+sam-example@users.noreply.github.com"}
 SIGNED_OFF = "Signed-off-by: Sam Example <1234+sam-example@users.noreply.github.com>"
+# The job's issue as GitHub has it right before a new PR for it goes: open, and no other PR says it fixes it.
+OPEN_ISSUE = {"issue": {"state": "OPEN", "closedByPullRequestsReferences": {"nodes": []}}}
 # The VM's own git identity, the way an agent set it before it was told the user's (LMCache#6430).
 VM_EMAIL = "agent@vm.internal"
 BASE_SHA = "b" * 40
@@ -125,11 +127,12 @@ def jobs(tmp_path, monkeypatch):
 @pytest.fixture
 def account(tmp_path, monkeypatch, inbox, jobs):
     """Signed in as sam-example (github_account.json in a temporary folder), with the Inbox and the jobs. httpx.get, the
-    assignment check's call, fails the test unless the test answers it."""
+    assignment check's call, fails the test unless the test answers it. The issue a new PR is for is OPEN_ISSUE."""
     monkeypatch.setattr(github_account, "DATA_DIR", tmp_path)
     monkeypatch.setattr(github_account, "EVIDENCE_DIR", tmp_path / "evidence")
     (tmp_path / "github_account.json").write_text(json.dumps(ACCOUNT))
     monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: pytest.fail("Nothing may reach GitHub here."))
+    monkeypatch.setattr(github_account, "get_issue_facts", lambda owner, repo, number: OPEN_ISSUE)
     account = GithubAccount(inbox)
     account.jobs = jobs
     return account
