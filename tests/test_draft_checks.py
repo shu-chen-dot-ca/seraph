@@ -18,6 +18,7 @@ import copy
 import hashlib
 import subprocess
 import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -967,6 +968,58 @@ def test_grimmory_3112_one_comment_per_round(agents, tools, follow_up):
     tools.threads_other_at[PR] = "2026-11-12T10:00:00+00:00"
     result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="Done, see the new version.")))
     assert result.get("is_error") is None
+
+
+def test_openclaw_205130_a_bot_command_may_follow_our_push_comment(agents, tools, follow_up):
+    # The rating bot named the head from before our rebase. Asking it for a new review was refused as a second comment in
+    # the round of the rebase's own comment, and the job to ask came back three times.
+    version = agents.inbox.create("pr", "agent-1", "fix: recover replies", "Rebased onto main.", job=follow_up, repo="owner/proj", target=PR, update_of=PR)
+    agents.inbox.decide(version["id"], "approved")
+    agents.inbox.mark_sent(version["id"], {"kind": "pr", "update": True, "url": "https://github.com/owner/proj/pull/40", "at": "2026-11-27T11:17:00+00:00"})
+    tools.threads_bots[PR] = ["clawsweeper"]
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="@clawsweeper re-review")))
+
+    assert result.get("is_error") is None
+
+
+def test_openclaw_205767_a_bot_is_asked_again_only_once_the_pr_changed(agents, tools, follow_up):
+    # Its verdict came after our new description and our request, and rated the PR the same: asking again on an unchanged
+    # PR gets the same verdict, and the maintainers see every request.
+    tools.threads_bots[PR] = ["clawsweeper"]
+    asked = agents.inbox.create("comment", "agent-1", "Comment on owner/proj#40", "@clawsweeper re-review", job=follow_up, repo="owner/proj", target=PR)
+    agents.inbox.decide(asked["id"], "approved")
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="@clawsweeper re-review")))
+    assert result["is_error"] is True
+    assert f"{asked['id']} (approved) asked @clawsweeper already" in result["content"][0]["text"]
+
+    # Ours changed it since: a new version went out after that request.
+    version = agents.inbox.create("pr", "agent-1", "fix: recover replies", "", job=follow_up, repo="owner/proj", target=PR, update_of=PR)
+    agents.inbox.decide(version["id"], "approved")
+    later = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
+    agents.inbox.mark_sent(version["id"], {"kind": "pr", "update": True, "url": "https://github.com/owner/proj/pull/40", "at": later})
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="@clawsweeper re-review")))
+    assert result.get("is_error") is None
+
+
+def test_a_bot_is_asked_only_once_our_changes_are_on_the_pr(agents, tools, follow_up):
+    tools.threads_bots[PR] = ["clawsweeper"]
+    edit = agents.inbox.create("edit", "agent-1", "fix: recover replies", "The new description.", job=follow_up, repo="owner/proj", target=PR)
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="@clawsweeper re-review")))
+
+    assert result["is_error"] is True
+    assert f"{edit['id']} (pending) isn't on {PR} yet" in result["content"][0]["text"]
+
+
+def test_a_mention_of_someone_who_isnt_a_bot_there_is_no_command(agents, tools, follow_up):
+    tools.threads_bots[PR] = ["clawsweeper"]
+    ours = agents.inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Renamed it.", job=follow_up, repo="owner/proj", target=PR)
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="@maintainer please review")))
+
+    assert f"{ours['id']} (pending) already speaks for this round on {PR}" in result["content"][0]["text"]
 
 
 def test_resolve_goes_with_reply_to(tools, follow_up):

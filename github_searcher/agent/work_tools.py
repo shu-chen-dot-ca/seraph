@@ -339,6 +339,9 @@ class WorkTools:
         # When someone other than the user last wrote on each issue or PR it read (owner/name#n, lower case): GitHub's
         # time, None when nobody did. Our round there ends with it: one comment of ours until then (draft_comment, draft_pr).
         self.threads_other_at = {}
+        # The bots that wrote on each issue or PR it read (owner/name#n, lower case): their logins, lower case. A comment
+        # that is only a command to one of them ("@bot re-review") may follow our comment of the round (draft_comment).
+        self.threads_bots = {}
 
     def list(self) -> list:
         names = {"type": "array", "items": {"type": "string"}}
@@ -437,6 +440,8 @@ class WorkTools:
                 "bot's sign line, a bot command or a resolved conversation the rules require; asking a rating bot for a new review "
                 "once the PR is updated for its verdict is such a command). One comment of ours below a thread per round: refused while one is there or "
                 "waits in the Inbox with nobody else writing since, a new version's comment too, so say it all in one. "
+                "A command to a bot that wrote there, on one line ('@bot re-review'), may follow it: once all of yours is on "
+                "the PR, and once per change of yours there. "
                 "body is the comment as it would be posted. reply_to: on a PR, the id of a comment in one of its conversations "
                 "on lines of code (read_issue's conversations), to answer in that conversation instead of below the PR: only "
                 "one a person wrote in, not only bots (or with resolve), and refused in an organization that doesn't let the app answer "
@@ -1437,12 +1442,40 @@ class WorkTools:
             title = f"Reply in a conversation on {target}"
             if resolve is not None:
                 title = f"Reply and resolve a conversation on {target}"
+        # A command to a bot that wrote there, one line ("@bot re-review": asking a rating bot for a new review once the PR
+        # is updated for its verdict), answers nobody: the merge needs it, so it may follow our comment of the round (it
+        # was refused after a push's comment, and the same job came back three times). Only once ours is all on the PR,
+        # and once per change of ours there: asked again while nothing changed, the bot gives the same verdict, and the
+        # maintainers see every one.
+        words = args["body"].split()
+        command = None
+        if job["kind"] == "follow_up" and reply_to is None and len(args["body"].strip().splitlines()) == 1 and words[0].startswith("@"):
+            if words[0][1:].lower() in self.threads_bots.get(target.lower(), []):
+                command = words[0].lower()
+        if command is not None:
+            changed = ""
+            for each in self.agents.inbox.list():
+                version = each["kind"] == "pr" and (each["update_of"] or "").lower() == target.lower()
+                edit = each["kind"] == "edit" and (each["target"] or "").lower() == target.lower()
+                if (version or edit) and each["sent"] is None and each["status"] in ["pending", "approved"]:
+                    text = f"{each['id']} ({each['status']}) isn't on {target} yet: ask {words[0]} once it is, so its review sees it."
+                    return {"content": [{"type": "text", "text": text}], "is_error": True}
+                if (version or edit) and each["sent"] is not None:
+                    changed = max(changed, each["sent"]["at"])
+            for each in self.agents.inbox.list():
+                asked = each["kind"] == "comment" and each.get("reply_to") is None and (each["target"] or "").lower() == target.lower()
+                if asked and each["body"].lower().startswith(command) and each["status"] in ["pending", "approved"] and each["created_at"] > changed:
+                    text = (
+                        f"{each['id']} ({each['status']}) asked {words[0]} already, and nothing of ours changed on {target} since: "
+                        "asked again, it gives the same verdict, and the maintainers see every one. Nothing more to ask now."
+                    )
+                    return {"content": [{"type": "text", "text": text}], "is_error": True}
         # One comment of ours below a thread per round: once one is there or waits in the Inbox, with nothing anyone else
         # wrote after it, no other (grimmory#3112: an answer, then the push's comment saying the same). A new version's
-        # comment counts.
+        # comment counts. A bot command doesn't (above).
         since = self.threads_other_at.get(target.lower())
         ours = []
-        if job["kind"] == "follow_up" and reply_to is None:
+        if job["kind"] == "follow_up" and reply_to is None and command is None:
             ours = self.agents.inbox.list()
         for each in ours:
             if each["status"] not in ["pending", "approved"]:
@@ -1949,6 +1982,11 @@ class WorkTools:
             for conversation in result["pr"]["conversations"]:
                 times += [comment["at"] for comment in conversation["comments"] if comment["author"].lower() != login.lower()]
         self.threads_other_at[thread.lower()] = max(times) if times else None
+        # The bots that wrote there (lower case): a comment that is only a command to one of them isn't an answer to anyone.
+        bots = [comment["author"].lower() for comment in result["comments"] if comment["role"] == "BOT"]
+        if "pr" in result:
+            bots += [review["author"].lower() for review in result["pr"]["reviews"] if review["role"] == "BOT"]
+        self.threads_bots[thread.lower()] = sorted(set(bots))
         if taken:
             result["someone_else_is_on_it"] = (
                 f"{taken}: someone else is on it. Don't claim it, comment that you'd like it or start a second fix: on a "
