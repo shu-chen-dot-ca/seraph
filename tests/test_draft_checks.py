@@ -1145,6 +1145,50 @@ def test_voltagent_no_answer_inside_a_conversation_where_one_went_below_the_pr(a
     assert "doesn't let the app answer inside a conversation on its repos" in result["content"][0]["text"]
 
 
+# The rules for contributors
+
+
+@pytest.fixture
+def repo_files(monkeypatch):
+    """owner/proj on GitHub: its files and their text, by path (contributing_guide reads them)."""
+    files = {
+        "README.md": "# Proj\nA command line tool for notes.\n",
+        "CONTRIBUTING.md": "# Contributing\nOpen a PR against main.\n",
+        ".changeset/README.md": "# Changesets\nOne sentence, 130 characters or fewer, starting with Added, Updated, Fixed or Removed.\n",
+        ".changeset/icons-sprite.md": "Fixed the sprite.\n",
+        ".agents/skills/generate-changeset/SKILL.md": "# Generate a changeset\nWrite it in .changeset/ with this skill.\n",
+        "docs/README.md": "# Docs\nHow to build the docs.\n",
+        ".github/workflows/ci.yml": "on: push\njobs:\n  test:\n    steps:\n      - run: npm test\n",
+    }
+    monkeypatch.setattr(work_tools, "get_repository", lambda owner, repo: {"default_branch": "main"})
+    monkeypatch.setattr(work_tools, "get_tree", lambda owner, repo, ref: {"truncated": False, "tree": [{"path": path, "type": "blob"} for path in files]})
+    monkeypatch.setattr(work_tools, "get_contents", lambda owner, repo, path, ref=None: {"encoding": "base64", "content": base64.b64encode(files[path].encode()).decode()} if path in files else None)
+    return files
+
+
+def test_tabler_icons_1779_a_changed_folders_readme_and_skill_are_its_rules(tools, repo_files):
+    # Its changeset rules were only in .changeset/README.md and a skill of its AI tools: contributing_guide with the
+    # changeset's path showed only the workflows, and a hand-written changeset broke every one of them.
+    result = asyncio.run(tools.contributing_guide({"name": "owner/proj", "paths": [".changeset/icons-sprite.md"]}))
+    text = result["content"][0]["text"]
+
+    assert "=== .changeset/README.md (the rules of a folder your files are in) ===" in text
+    assert "One sentence, 130 characters or fewer" in text
+    assert "=== .agents/skills/generate-changeset/SKILL.md (names .changeset) ===" in text
+    assert "A command line tool for notes" not in text
+    assert "How to build the docs" not in text
+
+
+def test_tabler_icons_1779_the_guide_names_the_projects_skills(tools, repo_files, monkeypatch):
+    monkeypatch.setattr(work_tools, "get_readme", lambda owner, repo: repo_files["README.md"])
+    monkeypatch.setattr(work_tools, "get_review_feedback", lambda owner, repo: {"pullRequests": {"nodes": []}})
+
+    result = asyncio.run(tools.contributing_guide({"name": "owner/proj"}))
+
+    assert "These skills of the project's AI tools say how to make some of what its rules ask for" in result["content"][0]["text"]
+    assert ".agents/skills/generate-changeset/SKILL.md" in result["content"][0]["text"]
+
+
 # A job that ends takes its claim back
 
 

@@ -2621,13 +2621,18 @@ class WorkTools:
                     if "/".join(parts[:end]) not in names:
                         names.append("/".join(parts[:end]))
             # The AGENTS.md, CLAUDE.md and CONTRIBUTING files (not their translations) and the workflows. Read first: the
-            # workflows and the files of the changed folders, then the rest, the ones nearest the top first.
+            # workflows and the files of the changed folders, then the rest, the ones nearest the top first. Also the README
+            # of a changed file's own folder, which says what goes in it and how (never the top README), and the skills of
+            # the project's AI tools (SKILL.md) that name a changed folder: a changeset's rules were only in its folder's
+            # README and a skill, and a hand-written one broke them all.
             sources = []
             for path in files:
                 lower = path.lower()
                 base = lower.split("/")[-1]
                 folder = posixpath.dirname(path)
-                rules = base in ["agents.md", "claude.md"] or ("contribut" in base and not base.startswith("contributors") and base.endswith(GUIDE_TEXT_ENDINGS))
+                rules = base in ["agents.md", "claude.md", "skill.md"] or ("contribut" in base and not base.startswith("contributors") and base.endswith(GUIDE_TEXT_ENDINGS))
+                if base == "readme.md" and folder != "" and any(each.startswith(folder + "/") for each in changed):
+                    rules = True
                 workflow = lower.startswith(".github/workflows/") and lower.endswith((".yml", ".yaml"))
                 near = workflow or folder == "" or any(each.startswith(folder + "/") for each in changed)
                 if not rules and not workflow:
@@ -2667,15 +2672,17 @@ class WorkTools:
             checked.update(changed)
             self.paths_checked[name.lower()] = checked
             lines = [
-                f"The rules and CI checks in {name} that cover the {len(changed)} files you gave: the AGENTS.md, CLAUDE.md and "
-                "CONTRIBUTING files of the folders they are in or that name them, and the workflows (.github/workflows) whose "
-                "paths or steps name them. Do what each asks for these files (a script to run, files to make again, a check to "
-                "pass) before the tests that count, and run the checks those workflows run on them."
+                f"The rules and CI checks in {name} that cover the {len(changed)} files you gave: the AGENTS.md, CLAUDE.md, "
+                "CONTRIBUTING and README files of the folders they are in, those and the skills of its AI tools (SKILL.md) "
+                "that name them, and the workflows (.github/workflows) whose paths or steps name them. Do what each asks for "
+                "these files (a script to run, a skill's way to make them, files to make again, a check to pass) before the "
+                "tests that count, and run the checks those workflows run on them."
             ]
             if not blocks:
                 lines = [
-                    f"Nothing in {name}'s AGENTS.md, CLAUDE.md, CONTRIBUTING files or workflows names the {len(changed)} files "
-                    "you gave or their folders: the rules contributing_guide gave without paths are all there is for them."
+                    f"Nothing in {name}'s AGENTS.md, CLAUDE.md, CONTRIBUTING files, folder READMEs, skills or workflows names "
+                    f"the {len(changed)} files you gave or their folders: the rules contributing_guide gave without paths are all "
+                    "there is for them."
                 ]
             for block in blocks:
                 lines.append("")
@@ -2699,6 +2706,7 @@ class WorkTools:
         # (CONTRIBUTING.es.md) says the same as its original.
         paths = []
         folder_rules = []
+        skills = []
         for path in files:
             lower = path.lower()
             base = lower.split("/")[-1]
@@ -2715,8 +2723,11 @@ class WorkTools:
                 paths.append(path)
             elif base == "agents.md":
                 folder_rules.append(path)
+            elif base == "skill.md":
+                skills.append(path)
         paths.sort(key=lambda path: (0 if "contribut" in path.lower() or "pull_request_template" in path.lower() else 1, path.count("/"), len(path)))
         folder_rules.sort()
+        skills.sort()
 
         # Read them all at once, and the README for its links.
         results = await asyncio.gather(*[asyncio.to_thread(get_contents, owner, repo, path, ref) for path in paths], return_exceptions=True)
@@ -2866,7 +2877,7 @@ class WorkTools:
                 pull, body = closed[0]
                 lines += ["", f"--- Its newest review of a PR closed without merging, #{pull['number']} ({pull['title']}) ---", body[:REVIEW_BOT_SHOW_CHARS // 2]]
             documents.insert(0, (f"How {login} reviews PRs here (from its latest reviews)", "\n".join(lines)))
-        if not documents and not folder_rules:
+        if not documents and not folder_rules and not skills:
             self.guides_read.add(name.lower())
             self.record["guides_read"] = sorted(self.guides_read)
             self.record["guides_version"] = GUIDE_VERSION
@@ -2935,6 +2946,12 @@ class WorkTools:
         if folder_rules:
             lines.append("")
             lines.append("These folders have rules of their own: read the one for each folder you change (read_files): " + ", ".join(folder_rules))
+        if skills:
+            lines.append("")
+            lines.append(
+                "These skills of the project's AI tools say how to make some of what its rules ask for (a changeset, a release "
+                "note, generated files): read the ones your change needs (read_files) and do it their way: " + ", ".join(skills)
+            )
         # The rules for the files a change touches may be in any of them, or in a workflow: asked for by paths, later.
         lines.append("")
         lines.append(
