@@ -802,7 +802,8 @@ class WorkTools:
                 "signed off its commits as a reviewer asked. Then base is the commit your branch now starts from (e.g. origin/main "
                 "after git fetch origin), the diff is the PR's whole change on top of it, and approving force-pushes your commits "
                 "onto the PR's branch (refused if the branch moved since). The PR's own commits may stay as they are (they are "
-                "the user's); title is the subject of your last commit. "
+                "the user's), and so may commits someone else (a maintainer) pushed onto the PR: they go out as theirs; title "
+                "is the subject of your last commit. "
                 "repo: a new PR to another repo than the job's, where the maintainers want the fix made (path is your clone of "
                 "that repo; its rules and pr_examples apply). Binary files in the change (a rebuilt data file, an image) go too, "
                 "as git's binary patch. "
@@ -3484,15 +3485,28 @@ class WorkTools:
             text = "A commit message on your branch has a Co-authored-by line. Credit no co-author: reword it (git commit --amend or a rebase), then draft again."
             return {"content": [{"type": "text", "text": text}], "is_error": True}
         # A rebase keeps the PR's own commits, which went out as the user's (their name and GitHub noreply address):
-        # those are the user's too. Anyone else's still can't go out.
+        # those are the user's too. Anyone else's still can't go out, but for what was on the PR already: a maintainer's
+        # commits pushed onto the user's branch stay theirs in a rebase, as git keeps them, known by their author and
+        # subject among the PR's commits before it (rebase_of). Refused, a rebase had to drop the maintainer's work.
         own_emails = [vm_email]
         if rebase and noreply != "":
             own_emails.append(noreply)
+        on_pr = []
+        if rebase:
+            try:
+                listed = await asyncio.to_thread(vm.exec, f"cd {folder} && git log --no-merges --format=%ae%x1f%s {base}..{rebase_of}", 60)
+            except Exception as error:
+                return {"content": [{"type": "text", "text": f"Could not reach the VM: {error}"}], "is_error": True}
+            if listed.returncode == 0:
+                on_pr = [line for line in listed.stdout.split("\n") if line]
         others = []
+        theirs = []
         # Not stripped first: with no git address the first line is empty, and the commits still start at the third.
         for line in result.stdout.split("\n")[2:]:
             fields = line.split("\x1f", 3)
-            if len(fields) == 4 and fields[0] not in own_emails:
+            if len(fields) == 4 and fields[0] not in own_emails and f"{fields[0]}\x1f{fields[3]}" in on_pr:
+                theirs.append(fields[2])
+            elif len(fields) == 4 and fields[0] not in own_emails:
                 others.append(f"{fields[2]} by {fields[1]} <{fields[0]}>: {fields[3]}")
         if others:
             text = (
@@ -3525,6 +3539,7 @@ class WorkTools:
                 if len(fields) != 7 or fields[1] != parent:
                     commits = []
                     break
+                subject = fields[5].strip().split("\n")[0]
                 commits.append({
                     "sha": fields[0],
                     "message": fields[5].strip() + "\n",
@@ -3532,10 +3547,21 @@ class WorkTools:
                     # The agent's own (by the VM's git address), as every one is now, or in a rebase the PR's own
                     # commits, the user's: they go out with the user's name.
                     "own": fields[3] in own_emails,
+                    # In a rebase, someone else's commit that was on the PR already: it goes out as theirs.
+                    "on_pr": fields[3] not in own_emails and f"{fields[3]}\x1f{subject}" in on_pr,
                     "vm_email": vm_email,
                     "diff": fields[6].lstrip("\n"),
                 })
                 parent = fields[0]
+        # Their commits go out only as theirs, one by one: folded into one commit of the user's they would go out as the
+        # user's work.
+        if theirs and not commits:
+            text = (
+                f"Your branch keeps commits that were on the PR already by someone else ({', '.join(theirs)}), and they go out as "
+                "theirs only one by one, but your branch's commits can't be replayed (a merge in them, a start other than "
+                f"{args['base']}, or too big). Make it a plain rebase of the PR's commits onto {args['base']}, then draft again."
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
         # A secret in a commit goes out with the history, even when a later commit took it out again. A binary file shows
         # here only as "Binary files ... differ", without what is in it, and that is on purpose (no --binary): sending can't
         # replay such a commit (github_account.py tree()) and makes one commit of draft_diff instead, which the check above

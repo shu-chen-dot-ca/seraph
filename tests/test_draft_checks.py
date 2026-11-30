@@ -145,6 +145,7 @@ class FakeVM:
         self.coauthors = "0"
         self.log = LOG
         self.history = HISTORY
+        self.on_pr = ""
         self.picture = PNG
         self.errors = {}
         self.global_env = {}
@@ -179,6 +180,8 @@ class FakeVM:
             stdout = f"{self.email}\n{self.coauthors}\n{self.log}"
         elif "git log --reverse" in command:
             stdout = self.history
+        elif "git log --no-merges" in command:
+            stdout = self.on_pr
         elif "base64 -w0" in command:
             stdout = base64.b64encode(self.picture).decode()
         # Read as text, as VM.exec does unless asked to keep the line ends: every "\r\n" comes back as "\n".
@@ -614,6 +617,7 @@ def test_pr_goes_to_its_reviewer_with_its_commits(agents, tools, job):
         "message": f"fix(cli): list --verbose in the help\n\nSigned-off-by: Sam Example <{NOREPLY}>\n",
         "author": {"name": "Sam Example", "email": NOREPLY, "date": "2026-11-10T10:00:00+00:00"},
         "own": True,
+        "on_pr": False,
         "vm_email": NOREPLY,
         "diff": DIFF,
     }]
@@ -638,6 +642,33 @@ def test_koreader_16389_a_diff_keeps_its_windows_line_ends(agents, tools, job):
     draft = agents.inbox.list()[0]
     assert draft["diff"] == crlf
     assert draft["commits"][0]["diff"] == crlf
+
+
+def test_opencodex_8881_a_rebase_keeps_a_maintainers_commits_on_the_pr_as_theirs(agents, tools, follow_up, monkeypatch):
+    # The maintainer pushed two commits of his own onto the user's PR: its rebase onto the newer main was refused as
+    # "commits that aren't yours", and squashing them under the user's name or dropping them would take his work.
+    newest = "e" * 40
+    monkeypatch.setattr(work_tools, "get_pr_status", lambda owner, name, number: {"state": "OPEN", "commits": {"nodes": [{"commit": {"oid": newest}}]}})
+    theirs = "maintainer@example.com\x1ffix(cli): keep the empty flag"
+    agents.vm.log = LOG + "maintainer@example.com\x1fMai Ntainer\x1fddddddd\x1ffix(cli): keep the empty flag\n"
+    agents.vm.on_pr = theirs + "\n"
+    agents.vm.history = HISTORY + (
+        f"\x1e{'d' * 40}\x1f{COMMIT}\x1fMai Ntainer\x1fmaintainer@example.com\x1f2026-11-11T10:00:00+00:00\x1f"
+        "fix(cli): keep the empty flag\n\x1f\n\n"
+    )
+    after = {"command": "pytest", "scope": "focused", "passed": True, "diff_hash": hashlib.sha256(DIFF.encode()).hexdigest()}
+    agents.jobs.update(follow_up, tests={"before": None, "after": after})
+
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, rebase=True, body="")))
+
+    assert result.get("is_error") is None
+    commits = agents.inbox.list()[0]["commits"]
+    assert [(each["own"], each["on_pr"]) for each in commits] == [(True, False), (False, True)]
+
+    # Someone else's commit that was never on the PR still can't go out.
+    agents.vm.on_pr = ""
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, rebase=True, body="")))
+    assert "Your branch has commits that aren't yours" in result["content"][0]["text"]
 
 
 def test_branch_not_starting_at_base_keeps_no_commits(agents, tools, job):
