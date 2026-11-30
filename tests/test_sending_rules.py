@@ -21,7 +21,7 @@ import pytest
 from github_searcher import github_account
 from github_searcher import inbox as inbox_module
 from github_searcher import jobs as jobs_module
-from github_searcher.github_account import GithubAccount, SendError
+from github_searcher.github_account import GithubAccount, RedraftError, SendError
 from github_searcher.inbox import Inbox
 from github_searcher.jobs import Jobs
 
@@ -717,6 +717,20 @@ def test_edit_refused_when_the_text_changed_since(account, edit, github, client)
     with pytest.raises(SendError, match="changed since the agent drafted this"):
         account.send_edit(client, ACCOUNT, edit)
     assert [method for method, path, body in github.requests if method == "PATCH"] == []
+
+
+def test_opencodex_8598_an_edit_whose_text_changed_goes_back_to_its_agent(account, edit, github, client):
+    # It waited ten days in the Inbox while the PR's text changed, and every send failed the same way: only its agent can
+    # draft it again on the text as it is now.
+    github.answers[("GET", f"/repos/{PROJECT}/issues/40")] = (200, {
+        "user": {"login": "sam-example"},
+        "title": "Fix the help",
+        "body": "Lists every flag. A bot added its summary here.\n\n- [x] Tests pass",
+        "html_url": "https://github.com/owner/proj/pull/40",
+    })
+
+    with pytest.raises(RedraftError, match="Redraft"):
+        account.send_edit(client, ACCOUNT, edit)
 
 
 def test_edit_refused_on_someone_elses_pr(account, edit, github, client):
