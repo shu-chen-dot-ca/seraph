@@ -53,6 +53,15 @@ DESKTOP_SIZE = "1280x800"
 # commands, their test suites) gets this, so a full memory ends a test worker, never the desktop (GNOME's own are at
 # 100 to 200). An agent the user gave priority gets less on its runs (long_runs.prioritize).
 OOM_SCORE_ADJ = 900
+# What clean_up deletes in /tmp for a desktop's user ($user): their own leftovers at its top, a project's hard-coded
+# /tmp/<name> folder above all, which no other desktop's user can use or delete (mode 700 in the sticky /tmp: the same
+# tests failed on every other desktop of a VM). Not one some process still has open or works in (its desktop session,
+# its browser), nor a hidden one (.X11-unix and the like).
+TMP_LEFTOVERS = (
+    "in_use=$(for p in /proc/[0-9]*; do ls -l $p/cwd $p/fd 2> /dev/null; done | grep -o ' /tmp/[^/ ]*' | sort -u); "
+    'for f in /tmp/*; do [ "$(stat -c %U "$f" 2> /dev/null)" = "$user" ] || continue; '
+    'echo "$in_use" | grep -qxF " $f" && continue; rm -rf -- "$f"; done; '
+)
 # The VM gives memory it freed back to this machine (virtio-balloon free page reporting). Without it QEMU keeps every page
 # the VM ever touched: vm1 held 32 GiB here while it used 4 GiB. Incus names the balloon device qemu_balloon and leaves
 # this off. Set at launch, and before every start (VMs.start) for VMs made before this.
@@ -429,6 +438,7 @@ class VM:
         Programs: everything started through exec has SANDBOX_DESKTOP set to this desktop (servers, Firefox windows,
         dev tools, and what they started), so every such process of this desktop's user is killed. The desktop itself
         (its screen, GNOME, the agents' browser, the demo service) is started by systemd without it, so it stays.
+        Its user's own leftovers in /tmp go too (TMP_LEFTOVERS), unless something still uses them.
         Docker containers: Docker doesn't keep who made one, so only those made from this desktop's home (a compose
         project there, or a folder of it mounted in) are removed. idle (no other desktop has a holder and no run goes):
         also every container made from no home folder (kind and k3d clusters, a plain docker run), as nobody uses them.
@@ -439,6 +449,7 @@ class VM:
             user = f"desktop{self.desktop}"
         script = f"user={user}; home=$(getent passwd $user | cut -d: -f6); "
         script += f"for pid in $(pgrep -u $user); do grep -qxz SANDBOX_DESKTOP={self.desktop} /proc/$pid/environ 2> /dev/null && kill -KILL $pid; done; "
+        script += TMP_LEFTOVERS
         # Without a home, "$home/" would be "/", which every container has.
         script += '[ -n "$home" ] || exit 0; command -v docker > /dev/null || exit 0; '
         script += "for id in $(docker ps -aq); do "

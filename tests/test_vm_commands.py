@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from sandbox.agent import long_runs
 from sandbox.agent.computer_use import Computer
-from sandbox.vm import VM
+from sandbox.vm import TMP_LEFTOVERS, VM
 
 
 def test_solidity_17284_a_run_that_ends_in_exit_still_leaves_its_exit_code(tmp_path):
@@ -82,3 +82,24 @@ def test_serverpod_6000_a_command_gives_its_output_with_windows_line_ends_when_a
 
     assert VM("sandbox-vm1").exec("git diff", 60, keep_line_ends=True).stdout == "-old\r\n+new\r\n"
     assert VM("sandbox-vm1").exec("git diff", 60).stdout == "-old\n+new\n"
+
+
+def test_reticle_2494_a_released_desktops_leftovers_in_tmp_are_cleared(tmp_path):
+    # Its tests write to a fixed /tmp/reticle-test, which desktop 2's user had left behind (mode 700): the same test then
+    # failed on desktop 3, also on main. tmp_path stands in for /tmp, and this computer's user for the desktop's.
+    (tmp_path / "reticle-test").mkdir(mode=0o700)
+    (tmp_path / "reticle-test" / "db.sqlite").write_text("left behind")
+    (tmp_path / "notes.txt").write_text("left behind")
+    (tmp_path / ".X11-unix").mkdir()
+    (tmp_path / "busy").mkdir()
+    # Something still writes in this one.
+    holder = subprocess.Popen(["bash", "-c", f"exec sleep 30 > {tmp_path}/busy/app.log"])
+    try:
+        time.sleep(0.5)
+        script = "user=$(id -un); " + TMP_LEFTOVERS.replace("/tmp", str(tmp_path))
+        subprocess.run(["bash", "-c", script], check=True, timeout=60)
+    finally:
+        holder.kill()
+        holder.wait()
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [".X11-unix", "busy"]
