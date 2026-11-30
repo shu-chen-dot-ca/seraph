@@ -67,3 +67,18 @@ def test_bash_keeps_the_output_and_exit_code_of_a_command_that_exits(monkeypatch
     output = Computer(VM("sandbox-vm1")).bash("echo checked; echo warned >&2; exit 3", 10)
 
     assert output == "exit code 3\n--- stdout ---\nchecked\n\n--- stderr ---\nwarned\n"
+
+
+def test_serverpod_6000_a_command_gives_its_output_with_windows_line_ends_when_asked(monkeypatch):
+    # Its two files have Windows line ends. A diff read as text came back with "\n" for every "\r\n", and the PR's change
+    # didn't apply to those files when it was sent.
+    real_run = subprocess.run
+
+    def incus(args, **kwargs):
+        # What the command prints in the VM: a diff's lines with Windows line ends.
+        return real_run(["printf", "-old\\r\\n+new\\r\\n"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", incus)
+
+    assert VM("sandbox-vm1").exec("git diff", 60, keep_line_ends=True).stdout == "-old\r\n+new\r\n"
+    assert VM("sandbox-vm1").exec("git diff", 60).stdout == "-old\n+new\n"
