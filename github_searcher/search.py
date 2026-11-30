@@ -252,6 +252,42 @@ def get_issue_in_full(owner: str, repo: str, number: int) -> dict | None:
             return thread
 
 
+# The GitHub projects (boards) an issue or PR is on, each with its Status there: some projects let outside contributors
+# start only once a board says it is ready ("Ready"), and nothing else on the issue shows it.
+PROJECT_STATUS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) {
+      ... on Issue { projectItems(first: 10) { nodes { project { title } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } }
+      ... on PullRequest { projectItems(first: 10) { nodes { project { title } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } }
+    }
+  }
+}
+"""
+
+
+def get_project_status(owner: str, repo: str, number: int) -> list[dict]:
+    """The boards an issue or PR is on: [{"project", "status"}], status None when the board has no Status for it. A token
+    without the read:project scope can't read boards: GitHub answers with an error then, and this raises ValueError.
+    Never cached."""
+    response = BALANCER.request(
+        "POST",
+        "https://api.github.com/graphql",
+        json={"query": PROJECT_STATUS_QUERY, "variables": {"owner": owner, "name": repo, "number": number}},
+        timeout=60,
+    )
+    response.raise_for_status()
+    data = response.json()
+    if data.get("errors"):
+        raise ValueError(data["errors"][0]["message"])
+    node = data["data"]["repository"]["issueOrPullRequest"] or {}
+    boards = []
+    for item in (node.get("projectItems") or {}).get("nodes") or []:
+        status = (item.get("fieldValueByName") or {}).get("name")
+        boards.append({"project": item["project"]["title"], "status": status})
+    return boards
+
+
 def get_thread(owner: str, repo: str, number: int) -> dict:
     key = ("thread", owner, repo, number)
     if key in CACHE:

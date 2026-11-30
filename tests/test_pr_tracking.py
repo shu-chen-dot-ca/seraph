@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from github_searcher import pr_tracking
+from github_searcher import pr_tracking, search
 from github_searcher.pr_tracking import JUDGMENT_VERSION, PRTracking
 from github_searcher.search import READ_ISSUE_QUERY
 
@@ -728,3 +728,18 @@ def test_local_deep_research_9402_a_pr_is_read_with_its_newest_reviews_and_when_
     # version and sent after it looked older than that version.
     assert "reviews(last: 100)" in READ_ISSUE_QUERY
     assert "createdAt submittedAt" in READ_ISSUE_QUERY
+
+
+def test_goose_13722_an_issues_status_on_its_project_boards_is_read(monkeypatch):
+    nodes = [
+        {"project": {"title": "Issues"}, "fieldValueByName": {"name": "Accepted / design"}},
+        {"project": {"title": "Roadmap"}, "fieldValueByName": None},
+    ]
+
+    def request(method, url, json=None, timeout=None):
+        data = {"data": {"repository": {"issueOrPullRequest": {"projectItems": {"nodes": nodes}}}}}
+        return httpx.Response(200, json=data, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(search.BALANCER, "request", request)
+
+    assert search.get_project_status("owner", "repo", 7) == [{"project": "Issues", "status": "Accepted / design"}, {"project": "Roadmap", "status": None}]
