@@ -897,6 +897,19 @@ def test_review_atmosphere_reads_only_what_maintainers_wrote(github, store):
     assert signals["atmosphere"]["prs"] == 1
 
 
+def test_rustpython_10041_reviewers_asking_for_output_as_code_blocks_is_kept(github, store):
+    # Its maintainer approved our PR with "You don't need to attach screen capture unless it is a GUI-related feature. you
+    # can use codeblock": nothing the atmosphere could name kept that for the next PR there.
+    github["feedback"]["pullRequests"]["nodes"] = [FEEDBACK_PR]
+    github["claude"]["tone"] = {"tone": "warm", "summary": "Quick, friendly reviews.", "asks_for": ["code_blocks"]}
+
+    signals = asyncio.run(store.fetch("acme/tool"))
+
+    asked = [prompt for kind, prompt in github["prompts"] if kind == "tone"][0]
+    assert "- code_blocks: show what a change prints as text in code blocks, not as screenshots" in asked
+    assert signals["atmosphere"]["asks_for"] == ["code_blocks"]
+
+
 def test_too_little_maintainer_feedback_is_unknown_without_asking(github, store):
     # Three notes from maya; the bot's and the author's own don't make a fourth.
     github["feedback"]["pullRequests"]["nodes"] = [{**FEEDBACK_PR, "reviews": {"nodes": [{**MAYA_CHANGES, "comments": {"nodes": []}}]}}]

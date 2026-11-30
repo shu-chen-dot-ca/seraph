@@ -238,6 +238,7 @@ ASKS = {
     "description": "a clearer PR description, or a filled-in PR template",
     "screenshots": "screenshots or a demo of the change",
     "design": "agree on the design or approach first",
+    "code_blocks": "show what a change prints as text in code blocks, not as screenshots (unless it changes what is on screen)",
 }
 # The start of the contributing guide that the newcomer verdict reads.
 CONTRIBUTING_CHARS = 6000
