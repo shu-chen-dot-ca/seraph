@@ -3195,8 +3195,11 @@ class WorkTools:
         if unknown:
             text = f"The body shows {', '.join(unknown)}, which aren't pictures of {job['id']}: use the ids evidence_add gave your screenshots and images."
             return {"content": [{"type": "text", "text": text}], "is_error": True}
-        # A new version's comment shows its pictures when it has new ones to show; the PR already shows the old ones.
-        if pictures and not shown and pr is None:
+        # A new version's comment shows its pictures when it has new ones to show; the PR already shows the old ones. Where
+        # the project's reviewers ask for output as code blocks instead of screenshots (its review atmosphere,
+        # repo_signals.py), the PR shows the before and after that way: the pictures stay in the Inbox for the user.
+        asks = ((signals or {}).get("atmosphere") or {}).get("asks_for") or []
+        if pictures and not shown and pr is None and "code_blocks" not in asks:
             text = (
                 "Put your before and after pictures in the body, where the project's template asks for screenshots (else in a "
                 "short Screenshots section at the end), as a table:\n| Before | After |\n| --- | --- |\n"

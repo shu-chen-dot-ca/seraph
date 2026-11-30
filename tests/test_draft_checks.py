@@ -570,6 +570,18 @@ def test_pr_and_its_pictures(agents, tools, job):
     assert result.get("is_error") is None
 
 
+def test_rustpython_10041_output_goes_as_code_blocks_where_reviewers_ask_for_them(agents, tools, job):
+    # Its maintainer wrote on our merged PR that screen captures are for GUI changes: show the output in code blocks.
+    agents.signals["owner/proj"] = {"ai_policy": {"tag": "none"}, "atmosphere": {"asks_for": ["code_blocks"]}}
+    agents.jobs.add_evidence(job, {"id": "ev_aaaaaa", "kind": "screenshot", "topic": "help output", "stage": "before"})
+    agents.jobs.add_evidence(job, {"id": "ev_bbbbbb", "kind": "screenshot", "topic": "help output", "stage": "after"})
+    body = "Fixes #12.\n\nBefore:\n```\nusage: proj\n```\nAfter:\n```\nusage: proj [--verbose]\n```"
+
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=job, body=body)))
+
+    assert result.get("is_error") is None
+
+
 def test_pr_needs_a_before_and_an_after_of_the_problem(agents, tools, job):
     agents.jobs.remove_evidence(job, ["ev_000001"])
     # The test suite's own runs show nothing about the issue.

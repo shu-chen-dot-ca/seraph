@@ -30,3 +30,7 @@ def test_rustpython_10041_a_commit_trailer_the_rules_ask_for_ai_help_is_added():
     # trailer were a co-author's credit.
     assert "When its rules ask for a trailer in each commit for that (`Assisted-by: AGENT_NAME:MODEL_VERSION`)" in PROMPT
     assert "it names a tool, not a co-author" in PROMPT
+
+
+def test_rustpython_10041_the_pr_shows_output_as_code_blocks_where_reviewers_ask():
+    assert "unless the project's reviewers ask for output as text: `check_activity`'s asks_for has code_blocks" in PROMPT
