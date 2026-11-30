@@ -225,8 +225,15 @@ class Computer:
         `on_desktop nohup python app.py > ~/app.log 2>&1 &`.
         """
         desktop = f"on_desktop() {{ ( {DESKTOP_ENV}\"$@\" ) }}; "
-        # The newline ends a comment on the command's last line. tail never stops the command, it only keeps the end.
-        capped = f"{desktop}{{ {command}\n}} > >(tail -c {OUTPUT_LIMIT}) 2> >(tail -c {OUTPUT_LIMIT} >&2)"
+        # Its output goes to two files first, and only their ends come back. Not through pipes: a program the command
+        # leaves running in the background (a server, `on_desktop nohup ... &`) kept those open, and the call waited for it
+        # until its timeout. The files are in memory (/dev/shm), so a full disk doesn't stop the command that frees it. In
+        # a subshell, so an exit in the command still leaves the output to read. The newline ends a comment on the
+        # command's last line.
+        capped = (
+            f'{desktop}out=$(mktemp -p /dev/shm); err=$(mktemp -p /dev/shm); ( {command}\n) > "$out" 2> "$err"; code=$?; '
+            f'tail -c {OUTPUT_LIMIT} "$out"; tail -c {OUTPUT_LIMIT} "$err" >&2; rm -f "$out" "$err"; exit $code'
+        )
         result = self.vm.exec(capped, timeout=timeout, tag=self.tag)
         stdout = result.stdout
         stderr = result.stderr

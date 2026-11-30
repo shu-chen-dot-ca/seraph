@@ -5,11 +5,14 @@ how they end. A run keeps its output and exit code in pytest's temporary folder,
 home; nothing reaches the network or DATA_DIR, and every program a test starts is ended before it finishes."""
 
 import os
+import signal
 import subprocess
 import time
 from types import SimpleNamespace
 
 from sandbox.agent import long_runs
+from sandbox.agent.computer_use import Computer
+from sandbox.vm import VM
 
 
 def test_solidity_17284_a_run_that_ends_in_exit_still_leaves_its_exit_code(tmp_path):
@@ -29,3 +32,38 @@ def test_solidity_17284_a_run_that_ends_in_exit_still_leaves_its_exit_code(tmp_p
         time.sleep(0.1)
     assert (runs / f"{run['id']}.exit").read_text().split()[0] == "3"
     assert (runs / f"{run['id']}.log").read_text() == "checked\n"
+
+
+def test_openclaw_206535_a_program_left_running_in_the_background_doesnt_hold_the_call(tmp_path, monkeypatch):
+    # In vm1 a bash call that started a server with & (also the tool's own example, `on_desktop nohup ... > file 2>&1 &`)
+    # returned only at its 600-second timeout, though the server was up: the server held the pipes the output went through.
+    sessions = []
+
+    def run_here(self, command, timeout=600, input=None, tag=None):
+        process = subprocess.Popen(["bash", "-c", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        sessions.append(process.pid)
+        stdout, stderr = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+    monkeypatch.setattr(VM, "exec", run_here)
+    started = time.monotonic()
+    try:
+        output = Computer(VM("sandbox-vm1")).bash(f"echo started; on_desktop nohup sleep 30 > {tmp_path}/app.log 2>&1 &", 10)
+    finally:
+        # The sleep is in the call's session: it goes with it.
+        for session in sessions:
+            try:
+                os.killpg(session, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    assert time.monotonic() - started < 5
+    assert output.startswith("exit code 0\n--- stdout ---\nstarted\n")
+
+
+def test_bash_keeps_the_output_and_exit_code_of_a_command_that_exits(monkeypatch):
+    monkeypatch.setattr(VM, "exec", lambda self, command, timeout=600, input=None, tag=None: subprocess.run(["bash", "-c", command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout))
+
+    output = Computer(VM("sandbox-vm1")).bash("echo checked; echo warned >&2; exit 3", 10)
+
+    assert output == "exit code 3\n--- stdout ---\nchecked\n\n--- stderr ---\nwarned\n"
