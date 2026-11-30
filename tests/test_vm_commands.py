@@ -40,7 +40,9 @@ def test_openclaw_206535_a_program_left_running_in_the_background_doesnt_hold_th
     sessions = []
 
     def run_here(self, command, timeout=600, input=None, tag=None):
-        process = subprocess.Popen(["bash", "-c", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        # As desktop 5's user, whose screen isn't here: on_desktop starts the program without one.
+        environment = {**os.environ, "SANDBOX_DESKTOP": "5"}
+        process = subprocess.Popen(["bash", "-c", command], env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         sessions.append(process.pid)
         stdout, stderr = process.communicate(timeout=timeout)
         return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
