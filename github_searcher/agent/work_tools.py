@@ -180,7 +180,7 @@ from github_searcher.inbox import AUTOMATION_FILE
 from github_searcher.issue_tags import CHECKS, DATA_DIR, TAKEN_PR_DAYS
 from github_searcher.jobs import EVIDENCE_DIR
 from github_searcher.repo_signals import MAINTAINERS
-from github_searcher.search import get_contents, get_issue_in_full, get_issue_status, get_merged_prs, get_pr_status, get_readme, get_repository, get_review_feedback, get_tree, search_issues
+from github_searcher.search import get_contents, get_issue_in_full, get_issue_status, get_merged_prs, get_pr_status, get_project_status, get_readme, get_repository, get_review_feedback, get_tree, search_issues
 from sandbox.agent import long_runs
 from sandbox.agent.computer_use import Computer, ComputerError
 from sandbox.agent.tools import HIDE_MIN_LENGTH
@@ -1937,6 +1937,15 @@ class WorkTools:
                     state = "merged"
                 author = item["user"]["login"] if item.get("user") else "ghost"
                 result["prs_naming_its_number"].append({"pr": where, "title": item["title"], "state": state, "author": author, "opened": item["created_at"][:10]})
+
+        # The project boards it is on, with its Status on each: some projects let outside contributors start only once
+        # their board says it is ready, and nothing else shows it (an agent had to open the issue's page to see "Accepted
+        # / design" where the rules wanted "Ready"). Left out when the boards can't be read (a token without
+        # read:project).
+        try:
+            result["project_boards"] = await asyncio.to_thread(get_project_status, repo.split("/")[0], repo.split("/")[1], int(number))
+        except (httpx.HTTPError, ValueError):
+            pass
 
         # The checks on the default branch's newest commit: failing there is not this change's doing.
         branch = data["default_branch"]

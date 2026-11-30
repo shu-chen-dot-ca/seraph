@@ -16,6 +16,7 @@ import asyncio
 import base64
 import copy
 import hashlib
+import json
 import subprocess
 import time
 from datetime import UTC, datetime, timedelta
@@ -209,7 +210,7 @@ def agents(tmp_path, monkeypatch):
     monkeypatch.setattr(inbox_module, "ACTIONS_FILE", tmp_path / "actions.json")
     monkeypatch.setattr(work_tools, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(work_tools, "AUTOMATION_FILE", tmp_path / "repo_automation.json")
-    for name in ["get_pr_status", "get_issue_in_full", "get_contents", "judge"]:
+    for name in ["get_pr_status", "get_issue_in_full", "get_project_status", "get_contents", "judge"]:
         monkeypatch.setattr(work_tools, name, lambda *args, **kwargs: pytest.fail("Nothing may reach GitHub or Claude here."))
     signals = {}
     reviewed = []
@@ -419,6 +420,29 @@ def test_someone_writing_after_our_comment_starts_a_new_round(agents, tools, fol
     assert result["content"][0]["text"].startswith("Give project")
 
 
+def test_goose_13722_read_issue_shows_the_status_on_its_project_boards(tools, follow_up, monkeypatch):
+    # The project lets outside contributors start only once its board says Ready; the issue was "Accepted / design" there,
+    # which only its page showed.
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: copy.deepcopy(PR_THREAD))
+    monkeypatch.setattr(work_tools, "get_project_status", lambda owner, name, number: [{"project": "Issues", "status": "Accepted / design"}])
+
+    result = asyncio.run(tools.read_issue({"thread": PR}))
+
+    assert json.loads(result["content"][0]["text"])["project_boards"] == [{"project": "Issues", "status": "Accepted / design"}]
+
+
+def test_project_boards_a_token_cant_read_are_left_out(tools, follow_up, monkeypatch):
+    def no_scope(owner, name, number):
+        raise ValueError("Your token has not been granted the required scopes to execute this query.")
+
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: copy.deepcopy(PR_THREAD))
+    monkeypatch.setattr(work_tools, "get_project_status", no_scope)
+
+    result = asyncio.run(tools.read_issue({"thread": PR}))
+
+    assert "project_boards" not in json.loads(result["content"][0]["text"])
+
+
 def test_local_deep_research_9402_a_version_waits_for_a_fresh_read_of_its_round(tools, follow_up):
     # From an older read (or none, after a restart) the owner's newer review and comment were missed, and the rebase's
     # comment was refused as a second one in the round of our last version.
@@ -434,6 +458,7 @@ def test_local_deep_research_9402_a_review_counts_from_when_it_was_sent(agents, 
     # The owner's approval was started at 19:00, before our last version went out at 20:21, and sent at 22:06: it starts
     # a new round.
     monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: copy.deepcopy(PR_THREAD))
+    monkeypatch.setattr(work_tools, "get_project_status", lambda owner, name, number: [])
     ours = agents.inbox.create("pr", "agent-1", "fix(deps): raise the floor", "Raised it as asked.", job=follow_up, repo="owner/proj", target=PR, update_of=PR)
     agents.inbox.decide(ours["id"], "approved")
     agents.inbox.drafts[ours["id"]]["created_at"] = "2026-11-27T20:21:32+00:00"
