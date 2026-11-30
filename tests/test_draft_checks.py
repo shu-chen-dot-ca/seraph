@@ -14,6 +14,7 @@ git answers with hand-made output. Nothing reaches GitHub, Claude, AWS or a VM: 
 
 import asyncio
 import base64
+import copy
 import hashlib
 import subprocess
 import time
@@ -79,6 +80,37 @@ THREAD = {
             {"databaseId": 602, "author": {"login": "sam-example", "__typename": "User"}},
         ]}},
     ]},
+}
+# The user's PR #40 as read_issue's GraphQL has it (READ_ISSUE_QUERY): approved by the project's owner in a review started
+# at 19:00 and sent at 22:06.
+PR_THREAD = {
+    "__typename": "PullRequest",
+    "title": "fix(deps): raise the floor",
+    "url": "https://github.com/owner/proj/pull/40",
+    "state": "OPEN",
+    "createdAt": "2026-11-20T10:00:00Z",
+    "updatedAt": "2026-11-27T22:06:00Z",
+    "author": {"login": "sam-example", "__typename": "User"},
+    "authorAssociation": "CONTRIBUTOR",
+    "labels": {"nodes": []},
+    "assignees": {"nodes": []},
+    "body": "Raises the floor.",
+    "comments": {"nodes": []},
+    "timelineItems": {"nodes": []},
+    "default_branch": None,
+    "mergers": [],
+    "isDraft": False,
+    "merged": False,
+    "baseRefName": "main",
+    "headRefName": "fix-help",
+    "commits": {"nodes": []},
+    "mergeable": "MERGEABLE",
+    "reviewDecision": "APPROVED",
+    "reviews": {"nodes": [{
+        "body": "Looks good.", "state": "APPROVED", "createdAt": "2026-11-27T19:00:00Z", "submittedAt": "2026-11-27T22:06:00Z",
+        "authorAssociation": "OWNER", "author": {"login": "owner", "__typename": "User"}, "comments": {"nodes": []},
+    }]},
+    "reviewThreads": {"nodes": []},
 }
 # A change to a binary file, cache.db, whose new content holds a token: git's plain diff only says it differs, its
 # binary patch packs the content (zlib, then base85), and only read as text (--text) does the token show.
@@ -372,6 +404,32 @@ def test_someone_writing_after_our_comment_starts_a_new_round(agents, tools, fol
 
     result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, body="Pushed the rename.", project="")))
 
+    assert result["content"][0]["text"].startswith("Give project")
+
+
+def test_local_deep_research_9402_a_version_waits_for_a_fresh_read_of_its_round(tools, follow_up):
+    # From an older read (or none, after a restart) the owner's newer review and comment were missed, and the rebase's
+    # comment was refused as a second one in the round of our last version.
+    tools.threads_read[PR] = time.time() - 2 * 60 * 60
+
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, body="Rebased onto main.")))
+
+    assert result["is_error"] is True
+    assert "First read owner/proj#40 again with read_issue" in result["content"][0]["text"]
+
+
+def test_local_deep_research_9402_a_review_counts_from_when_it_was_sent(agents, tools, follow_up, monkeypatch):
+    # The owner's approval was started at 19:00, before our last version went out at 20:21, and sent at 22:06: it starts
+    # a new round.
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: copy.deepcopy(PR_THREAD))
+    ours = agents.inbox.create("pr", "agent-1", "fix(deps): raise the floor", "Raised it as asked.", job=follow_up, repo="owner/proj", target=PR, update_of=PR)
+    agents.inbox.decide(ours["id"], "approved")
+    agents.inbox.drafts[ours["id"]]["created_at"] = "2026-11-27T20:21:32+00:00"
+
+    asyncio.run(tools.read_issue({"thread": PR}))
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, body="Rebased onto main.", project="")))
+
+    assert tools.threads_other_at[PR] == "2026-11-27T22:06:00Z"
     assert result["content"][0]["text"].startswith("Give project")
 
 

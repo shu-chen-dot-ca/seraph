@@ -1898,8 +1898,10 @@ class WorkTools:
                 maintainer = role in MAINTAINERS or (role != "BOT" and author in data["mergers"])
                 by_user = login != "" and author.lower() == login.lower()
                 code = [{"path": comment["path"], "text": comment["body"]} for comment in review["comments"]["nodes"]]
+                # When it was sent: a review is started (createdAt) and sent later, maybe hours later.
+                at = review.get("submittedAt") or review["createdAt"]
                 result["pr"]["reviews"].append({
-                    "at": review["createdAt"], "author": author, "role": role, "maintainer": maintainer, "by_user": by_user,
+                    "at": at, "author": author, "role": role, "maintainer": maintainer, "by_user": by_user,
                     "state": review["state"], "text": review["body"], "on_code": code,
                 })
             # The conversations on lines of code, with their replies: a comment's id is what draft_comment's reply_to
@@ -2922,6 +2924,12 @@ class WorkTools:
         since = None
         ours = []
         if pr is not None and args["body"].strip():
+            # Who wrote there since is read again first: from an older read (or none, after a restart) a maintainer's newer
+            # review and comment were missed, and ours of the last round was taken for this round's.
+            read_at = self.threads_read.get(pr.lower())
+            if read_at is None or time.time() - read_at > READ_SECONDS:
+                text = f"First read {pr} again with read_issue: whether someone wrote there since your last comment decides whether this one may have a body. Then draft."
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
             since = self.threads_other_at.get(pr.lower())
             ours = self.agents.inbox.list()
         for each in ours:
