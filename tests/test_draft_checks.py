@@ -1022,6 +1022,37 @@ def test_a_mention_of_someone_who_isnt_a_bot_there_is_no_command(agents, tools, 
     assert f"{ours['id']} (pending) already speaks for this round on {PR}" in result["content"][0]["text"]
 
 
+def test_openclaw_205130_the_users_chat_about_a_pr_makes_a_follow_up_job(agents, tools):
+    # The user asked in chat for a new version of a PR whose jobs were all done: no draft, test run or evidence could go
+    # without an open job, and done jobs can't change.
+    asked = "Fix the XML form too, as a new version of owner/proj#40, then ask for one re-review."
+    tools.record["history"] = [{"type": "user", "text": asked, "time": "2026-11-26T15:21:25+00:00"}]
+
+    result = asyncio.run(tools.follow_up_job({"thread": PR}))
+
+    assert result.get("is_error") is None
+    job = [each for each in agents.jobs.for_agent("agent-1") if each["thread"] == PR][0]
+    assert job["kind"] == "follow_up"
+    assert job["instructions"] == asked
+    assert job["id"] in result["content"][0]["text"]
+
+    again = asyncio.run(tools.follow_up_job({"thread": PR}))
+    assert again["is_error"] is True
+    assert f"{job['id']} is open on {PR} already" in again["content"][0]["text"]
+
+
+def test_a_follow_up_job_of_its_own_only_for_what_the_users_newest_message_asks(agents, tools):
+    tools.record["history"] = [
+        {"type": "user", "text": "Fix the XML form too, as a new version of owner/proj#40.", "time": "2026-11-26T15:21:25+00:00"},
+        {"type": "user", "text": "Never mind, leave it.", "time": "2026-11-26T15:30:00+00:00"},
+    ]
+
+    result = asyncio.run(tools.follow_up_job({"thread": PR}))
+
+    assert result["is_error"] is True
+    assert "The user's newest message to you doesn't name owner/proj#40" in result["content"][0]["text"]
+
+
 def test_resolve_goes_with_reply_to(tools, follow_up):
     result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, resolve=True)))
 

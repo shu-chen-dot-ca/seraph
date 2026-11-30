@@ -8,7 +8,8 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   The app makes follow_up jobs (agents.py, follow_up): someone else wrote on a PR or issue of the user's that
   the agent follows, or the PR's checks failed. my_jobs shows that PR or issue as the job's thread; the agent
   answers with draft_comment (target: the thread), draft_pr with pr (a new version of the user's own PR), or by
-  marking the job done when nothing needs an answer.
+  marking the job done when nothing needs an answer. An agent makes one itself (follow_up_job) only for more work the
+  user asked it for in chat, on a thread none of its open jobs is on: a done job can't change.
 - Drafts: nothing goes to GitHub from here. A PR or an issue comment becomes a draft
   in the user's Inbox and its job waits on the user. A comment with reply_to answers inside one of a PR's
   conversations on lines of code instead of below it, and with resolve Approve marks that conversation resolved
@@ -368,6 +369,14 @@ class WorkTools:
                     "required": ["job_id"],
                 },
             )(self.job_update),
+            tool(
+                "follow_up_job",
+                "Make a follow_up job on one of the user's PRs or issues (thread: owner/name#number) when the user asked you in "
+                "chat for more work on it and no job of yours is open on it: a done job can't change, and drafts, test runs and "
+                "evidence need an open job. The user's message is its instructions. Only for what the user asked in their "
+                "newest message; the app makes the jobs for what happens on GitHub itself.",
+                {"thread": str},
+            )(self.follow_up_job),
             tool(
                 "job_progress",
                 "Show the user where one of your jobs stands. They watch this to follow your work, and they don't know the project's "
@@ -997,6 +1006,8 @@ class WorkTools:
             return f"Job {args.get('job_id')}: {args['status']}"
         if name == "job_update":
             return f"Updated the notes of {args.get('job_id')}"
+        if name == "follow_up_job":
+            return f"Making a follow-up job on {args.get('thread')}, as the user asked"
         if name == "job_progress" and args.get("step"):
             return f"{str(args['step']).replace('_', ' ').capitalize()}: {args.get('headline')}"
         if name == "job_progress":
@@ -1200,6 +1211,34 @@ class WorkTools:
         left = [other for other in self.agents.jobs.for_agent(self.agent_id) if other["status"] in OPEN_STATUSES and other["vm"] == vm_name]
         if place == 0 and not left:
             text += f" You have no open jobs left for {vm_name}: call release_vm now."
+        return {"content": [{"type": "text", "text": text}]}
+
+    async def follow_up_job(self, args: dict) -> dict:
+        thread = (args.get("thread") or "").strip()
+        repo, _, number = thread.rpartition("#")
+        if repo.count("/") != 1 or not number.isdigit():
+            return {"content": [{"type": "text", "text": "thread must be owner/name#number."}], "is_error": True}
+        # Only for what the user asked in chat: their newest message names it (an instruction about a PR whose jobs were all
+        # done couldn't be carried out: no draft, test run or evidence goes without an open job).
+        asked = None
+        for entry in self.record.get("history", []):
+            if entry.get("type") == "user":
+                asked = entry
+        names = [thread.lower(), f"github.com/{repo}/pull/{number}".lower(), f"github.com/{repo}/issues/{number}".lower()]
+        if asked is None or not any(name in asked["text"].lower() for name in names):
+            text = f"The user's newest message to you doesn't name {thread}: a follow_up job of your own is only for more work they asked you for in chat."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        for job in self.agents.jobs.for_agent(self.agent_id):
+            if job["status"] not in CLOSED_STATUSES and (job["thread"] or "").lower() == thread.lower():
+                return {"content": [{"type": "text", "text": f"{job['id']} is open on {thread} already: do it there."}], "is_error": True}
+        job = self.agents.jobs.create(
+            "follow_up", f"Follow up on {thread}", self.agent_id, "user", repo=repo, vm=self.record["target_vm"], thread=thread,
+            instructions=asked["text"], agent_name=self.record["name"],
+        )
+        text = (
+            f"{job['id']} is yours, on {thread}, with the user's message as its instructions: do it as Following up on PRs "
+            "and issues says (read_issue first, reproduce in the VM, then draft), and mark it done when it is."
+        )
         return {"content": [{"type": "text", "text": text}]}
 
     async def job_progress(self, args: dict) -> dict:
