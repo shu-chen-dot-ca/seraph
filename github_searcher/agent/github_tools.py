@@ -1,4 +1,4 @@
-"""GitHub tools for an agent: READMEs, PR and issue activity, threads, issue search and code.
+"""GitHub tools for an agent: READMEs, PR and issue activity, threads, issue search, code and CI logs.
 
 Used by the search chat agent and by the VM agents. Each successful call adds one
 activity line to the agent's history (the same list).
@@ -7,12 +7,18 @@ activity line to the agent's history (the same list).
 import asyncio
 import base64
 import json
+import re
 
 import httpx
 from claude_agent_sdk import tool
 
-from github_searcher.search import get_contents, get_readme, get_repository, get_thread, get_tree, search_code, search_issues
+from github_searcher.search import get_contents, get_job_log, get_readme, get_repository, get_run_jobs, get_thread, get_tree, search_code, search_issues
 from github_searcher.token_balancer import BALANCER
+
+# check_log shows a job log's error lines (GitHub Actions marks them ##[error]), at most LOG_ERROR_LINES, and its last
+# LOG_CHARS characters, where a failure's details are.
+LOG_ERROR_LINES = 30
+LOG_CHARS = 20_000
 
 
 class GithubTools:
@@ -30,6 +36,7 @@ class GithubTools:
             tool("read_files", "Read source files of one repo (owner/name) on its default branch, by path, all in one call. Lines are numbered. Each file is cut at 400 lines; start_line reads further down.", {"type": "object", "properties": {"name": {"type": "string"}, "paths": {"type": "array", "items": {"type": "string"}}, "start_line": {"type": "integer"}}, "required": ["name", "paths"]})(self.read_files),
             tool("search_code", "Search code on GitHub. q is a code search query, e.g. 'retry repo:feast-dev/feast' or 'def score language:python repo:truera/trulens'. Returns up to 50 matching files with the matching lines. Only the default branch is searched.", {"q": str})(self.search_code),
             tool("search_issues", "Search issues and PRs on GitHub. q is an issue search query, e.g. 'repo:owner/name is:issue is:open label:bug streaming' or 'repo:owner/name is:pr is:merged author:someone'. Returns up to 50 with state, labels, comment count and dates.", {"q": str})(self.search_issues),
+            tool("check_log", "Read a GitHub Actions job's log, which its page only shows when signed in: url is the job's link (https://github.com/owner/name/actions/runs/<run>/job/<job>, from a PR's checks). Gives its error lines and the end of the log, where a failure's details are. With a run's link instead (.../actions/runs/<run>), it lists the run's jobs with how each ended and its link.", {"url": str})(self.check_log),
         ]
 
     async def read_readme(self, args: dict) -> dict:
@@ -314,3 +321,33 @@ class GithubTools:
             )
         self.history.append({"role": "activity", "text": f"Searched issues `{args['q']}` → {result['total_count']:,} found"})
         return {"content": [{"type": "text", "text": json.dumps({"total_count": result["total_count"], "items": items})}]}
+
+    async def check_log(self, args: dict) -> dict:
+        match = re.match(r"https://github\.com/([^/]+)/([^/]+)/actions/runs/(\d+)(?:/job/(\d+))?", (args.get("url") or "").strip())
+        if match is None:
+            text = "url must be a GitHub Actions job's link (https://github.com/owner/name/actions/runs/<run>/job/<job>) or a run's."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        owner, repo, run_id, job_id = match.groups()
+        if job_id is None:
+            try:
+                jobs = await asyncio.to_thread(get_run_jobs, owner, repo, int(run_id))
+            except httpx.HTTPStatusError as error:
+                return {"content": [{"type": "text", "text": f"GitHub error: {error.response.text[:300]}"}], "is_error": True}
+            lines = [f"{job['name']}: {job['conclusion'] or job['status']}, {job['html_url']}" for job in jobs]
+            text = f"The jobs of run {run_id} in {owner}/{repo} (check_log with a job's link gives its log):\n" + "\n".join(lines)
+            return {"content": [{"type": "text", "text": text}]}
+        try:
+            log = await asyncio.to_thread(get_job_log, owner, repo, int(job_id))
+        except httpx.HTTPStatusError as error:
+            # 410: GitHub keeps logs for a while only.
+            return {"content": [{"type": "text", "text": f"GitHub error {error.response.status_code}: {error.response.text[:300]}"}], "is_error": True}
+        errors = [line for line in log.splitlines() if "##[error]" in line][:LOG_ERROR_LINES]
+        text = f"The log of job {job_id} in {owner}/{repo}: {len(log):,} characters."
+        if errors:
+            text += "\n\nIts error lines:\n" + "\n".join(errors)
+        if len(log) > LOG_CHARS:
+            text += f"\n\nIts last {LOG_CHARS:,} characters:\n" + log[-LOG_CHARS:]
+        else:
+            text += "\n\nAll of it:\n" + log
+        self.history.append({"role": "activity", "text": f"Read the log of job {job_id} in {owner}/{repo}"})
+        return {"content": [{"type": "text", "text": text}]}

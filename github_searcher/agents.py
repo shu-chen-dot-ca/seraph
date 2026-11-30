@@ -1682,8 +1682,9 @@ class Agents:
             )
         if entry["failed_sha"]:
             text += (
-                f"\nIts checks failed on {entry['failed_sha'][:10]}: see which and why on its checks page ({entry['url']}/checks, "
-                "with browser_open), and reproduce the failure in the VM before you fix it. A failure that isn't the PR's fault "
+                f"\nIts checks failed on {entry['failed_sha'][:10]}: see which on its checks page ({entry['url']}/checks, "
+                "with browser_open) and why in the failed job's log (check_log, with the job's link), and reproduce the failure "
+                "in the VM before you fix it. A failure that isn't the PR's fault "
                 "(a flaky test, a broken main branch) needs no new version: a short reply saying so, or nothing."
             )
         text += (

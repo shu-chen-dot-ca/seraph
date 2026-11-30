@@ -1113,6 +1113,8 @@ class WorkTools:
             return f"Searched code `{args.get('q')}`"
         if name == "search_issues":
             return f"Searched issues `{args.get('q')}`"
+        if name == "check_log":
+            return f"Read the CI log {args.get('url')}"
         return name
 
     async def my_jobs(self, args: dict) -> dict:

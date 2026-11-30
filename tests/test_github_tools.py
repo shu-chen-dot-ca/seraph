@@ -1,12 +1,17 @@
 """An agent's GitHub tools (github_searcher/agent/github_tools.py): check_activity keeps the numbers and tags it works out,
 so what the agent is told is what the app goes by (karakeep-app/karakeep#3401: check_activity said its AI policy was
-welcome while draft_pr held the PR to the older disclose). The repo signals are a fake: nothing reaches GitHub, Claude or
+welcome while draft_pr held the PR to the older disclose), and check_log reads a CI job's log, which GitHub shows only
+when signed in (lance-format/lance#11091). The repo signals and GitHub are fakes: nothing reaches GitHub, Claude or
 DATA_DIR."""
 
 import asyncio
 import json
 
-from github_searcher.agent.github_tools import GithubTools
+import httpx
+
+from github_searcher import search
+from github_searcher.agent import github_tools
+from github_searcher.agent.github_tools import LOG_CHARS, GithubTools
 from github_searcher.token_balancer import BALANCER
 
 
@@ -33,3 +38,35 @@ def test_karakeep_3401_check_activity_keeps_the_policy_it_tells_the_agent(monkey
 
     assert signals.kept["acme/tool"]["ai_policy"]["tag"] == "welcome"
     assert json.loads(result["content"][0]["text"])["acme/tool"]["ai_policy"] == {"tag": "welcome", "quote": "Use the AI tools you like.", "file": "AGENTS.md"}
+
+
+def test_lance_11091_a_failed_jobs_log_is_read_signed_in(monkeypatch):
+    # Its failed check's log needed a signed-in session ("Sign in to view logs"), and so did the job logs API: the agent
+    # couldn't read the error and judged the failure from step timings.
+    log = "2026-11-26T10:00:00Z Run cargo test\n" + "compiling...\n" * 3000 + "##[error]Process completed with exit code 101.\nerror: test failed\n"
+    asked = []
+
+    def request(method, url, params=None):
+        asked.append(url)
+        return httpx.Response(302, headers={"location": "https://logs.example.com/job-140196964174.txt?sig=abc"}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(search.BALANCER, "request", request)
+    monkeypatch.setattr(httpx, "get", lambda url, follow_redirects, timeout: httpx.Response(200, text=log, request=httpx.Request("GET", url)))
+
+    result = asyncio.run(GithubTools([], FakeSignals()).check_log({"url": "https://github.com/acme/tool/actions/runs/45903412963/job/140196964174"}))
+    text = result["content"][0]["text"]
+
+    assert asked == ["https://api.github.com/repos/acme/tool/actions/jobs/140196964174/logs"]
+    assert "Its error lines:\n2026" not in text
+    assert "Its error lines:\n##[error]Process completed with exit code 101." in text
+    assert text.endswith("##[error]Process completed with exit code 101.\nerror: test failed\n")
+    assert len(text) < LOG_CHARS + 1000
+
+
+def test_a_runs_link_lists_its_jobs(monkeypatch):
+    jobs = [{"name": "test (25)", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/acme/tool/actions/runs/7/job/8"}]
+    monkeypatch.setattr(github_tools, "get_run_jobs", lambda owner, repo, run_id: jobs)
+
+    result = asyncio.run(GithubTools([], FakeSignals()).check_log({"url": "https://github.com/acme/tool/actions/runs/7"}))
+
+    assert "test (25): failure, https://github.com/acme/tool/actions/runs/7/job/8" in result["content"][0]["text"]
