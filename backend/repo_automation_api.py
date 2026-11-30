@@ -136,7 +136,7 @@ from backend.shared import agents, explore, github_account, inbox, issue_facts, 
 from github_searcher import repo_strategy
 from github_searcher.claude_judge import JudgeError, judge
 from github_searcher.claude_models import MODELS
-from github_searcher.github_account import SendError
+from github_searcher.github_account import RedraftError, SendError
 from github_searcher.inbox import AUTOMATION_FILE, ISSUE_AUTOMATION_FILE
 from github_searcher.issue_tags import DATA_DIR, RULES_VERSION
 from github_searcher.search import get_open_issues, get_repository
@@ -359,6 +359,14 @@ async def act_on_drafts() -> None:
                 total_open += 1
             if opens_pr:
                 sent_today += 1
+        except RedraftError as error:
+            # It can never go as drafted (the PR's branch, or its title and description, changed since): back to its agent,
+            # who drafts it again on what is there now. It waited in the Inbox for good before, tried every 10 minutes.
+            failed_at[draft["id"]] = time.time()
+            try:
+                agents.decide(draft["id"], "replied", f"It couldn't go to GitHub as drafted: {error}")
+            except (KeyError, ValueError):
+                pass
         except SendError as error:
             failed_at[draft["id"]] = time.time()
             # On the Feedback page, once while open there, so a draft that never goes out isn't missed (openclaw's
