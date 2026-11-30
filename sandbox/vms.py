@@ -887,7 +887,12 @@ class VMs:
             record.refresh()
             self.records[record.name] = record
             threading.Thread(target=self.watch, args=(record,), daemon=True).start()
-        self.find_orphans()
+        # Incus may not answer yet (it starts with the computer): the app starts anyway, and scan() looks again every
+        # SCAN_SECONDS. Its first look raising stopped the backend from starting before.
+        try:
+            self.find_orphans()
+        except Exception:
+            pass
         threading.Thread(target=self.scan, daemon=True).start()
 
     def changed(self) -> None:

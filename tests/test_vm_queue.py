@@ -739,3 +739,16 @@ def test_turn_end_undoes_the_agents_lock_but_not_the_users(vms, queue):
     vms.get("vm1").locked_by = {1: "user"}
     tools.end_turn()
     assert vms.get("vm1").locked_by == {1: "user"}
+
+
+def test_the_vms_load_while_incus_doesnt_answer(tmp_path, monkeypatch):
+    # Incus didn't answer when the backend started: find_orphans' first look raised, and the backend didn't start.
+    monkeypatch.setattr(vms_module, "VMS_DIR", tmp_path / "vms")
+    monkeypatch.setattr(vms_module, "GLOBAL_ENV_PATH", tmp_path / "global_env.json")
+
+    def no_incus(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, args[0], "", "Error: Get \"http://unix.socket/1.0\": dial unix: connect: connection refused")
+
+    monkeypatch.setattr(subprocess, "run", no_incus)
+
+    assert VMs().list() == []
