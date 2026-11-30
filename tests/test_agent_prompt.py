@@ -10,3 +10,9 @@ def test_openclaw_206535_a_pr_the_projects_triage_points_to_is_never_abandoned()
     # Its triage bot said to resolve the conflicts in the project's own six-week-old PR before the issue counts as fixed;
     # the agent took that PR for abandoned, claimed the issue and spent two hours before it found that PR was the way.
     assert "never one the project's people or its triage bot point to as the way to fix the issue" in PROMPT
+
+
+def test_rq_2609_a_timing_fix_is_tried_in_every_order():
+    # The reviewer slowed the other worker down and passed the draft; a bot found the race with a faster one.
+    assert "for a fix of timing or a race every order the two sides can run in (the other side faster as well as slower" in PROMPT
+    assert "for a timing or race fix each side faster and slower than the other" in PROMPT
