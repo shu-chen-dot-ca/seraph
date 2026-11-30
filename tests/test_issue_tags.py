@@ -20,6 +20,7 @@ from github_searcher.issue_tags import (
     BIG_LINES,
     BODY_CHARS,
     BOT_CHARS,
+    FRESH_HOURS,
     NAME_CHARS,
     NAME_VERSION,
     REASON_CHARS,
@@ -313,6 +314,36 @@ def test_triage_label_leaves_a_fixed_issue_fixed(tags, github, answer):
 
     assert tags.all()["owner/repo#7"]["status"] == "fixed"
     assert tags.all()["owner/repo#7"]["merge"] == "fixed"
+
+
+def test_orca_50889_an_issue_opened_less_than_a_day_ago_waits(tags, github):
+    # Opened at 13:22, given to an agent at 13:28, fixed by the project's main contributor at 14:01 while our fix was
+    # ready: a fresh issue's author, a core developer or the project's bot often fix it themselves within hours.
+    github["i7"]["createdAt"] = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    asyncio.run(tags.tag_batch("owner/repo", [7]))
+    tag = tags.all()["owner/repo#7"]
+
+    assert tag["status"] == "waiting"
+    assert tag["merge"] == "waiting"
+    assert tag["reason"].startswith(f"Opened less than {FRESH_HOURS} hours ago")
+
+
+@pytest.mark.parametrize(
+    "hours, author, merge",
+    [
+        (FRESH_HOURS + 1, "reporter", "likely"),
+        # The user's own issue is ours from the start.
+        (1, "Shu", "likely"),
+    ],
+)
+def test_an_issue_a_day_old_or_the_users_own_is_taken_at_once(tags, github, hours, author, merge):
+    github["i7"]["createdAt"] = (datetime.now(UTC) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    github["i7"]["author"] = {"login": author}
+
+    asyncio.run(tags.tag_batch("owner/repo", [7]))
+
+    assert tags.all()["owner/repo#7"]["merge"] == merge
 
 
 @pytest.mark.parametrize(

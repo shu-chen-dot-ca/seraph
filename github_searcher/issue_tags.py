@@ -37,7 +37,9 @@ approach open for the maintainers to pick, and a fresh one a maintainer opened d
 inviting others (openinference#4288 went to the team hours after its lead opened it). A label
 that says it still waits for the maintainers' triage or approval (TRIAGE: "status: needs triage", "needs approval",
 "untriaged") makes a free one waiting whatever Claude says; one Claude found assigned or fixed stays so (claimed and
-fixed come before waiting in merge anyway). fixed: a merged pull request
+fixed come before waiting in merge anyway). So does being opened by someone else less than FRESH_HOURS ago: its author, a
+core developer or the project's bot often fix a fresh one within hours, while our agent works on it, so it waits until
+then and is read again. fixed: a merged pull request
 or a commit on the default branch already does what it asks, and it only needs closing (GitHub leaves an issue open
 when the PR said "Addresses #n" instead of "Fixes #n"; the commits that mention it show that, see search.py; it doesn't
 tie every PR that says "Closes #n" either, so the PRs that name its number are looked up too: WeKnora#4655; and a
@@ -233,6 +235,9 @@ CHECKS = [
 BIG_LINES = 200
 # Someone else's open pull request that says it closes an issue, updated in this many days, means someone is on it.
 TAKEN_PR_DAYS = 30
+# An issue someone else opened less than this many hours ago waits: its author, the maintainers or the project's own bot
+# often fix a fresh one themselves within hours, before GitHub's search even finds their pull request.
+FRESH_HOURS = 24
 # How each merge value reads, in the reason (the pages have the same labels).
 MERGE_LABEL = {
     "likely": "Likely",
@@ -470,6 +475,9 @@ class IssueTags:
         kept = {}
         # {number: label}: a label that says it still waits for the maintainers' triage or approval.
         triage = {}
+        # The ones someone else opened less than FRESH_HOURS ago (GitHub's times compare as text).
+        fresh = []
+        fresh_since = (datetime.now(UTC) - timedelta(hours=FRESH_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
         for number in numbers:
             issue = data.get(f"i{number}")
             if issue is None:
@@ -536,6 +544,8 @@ class IssueTags:
             for label in issue["labels"]["nodes"]:
                 if TRIAGE.search(label["name"]):
                     triage[number] = label["name"]
+            if issue["createdAt"] > fresh_since and (login is None or author.lower() != login.lower()):
+                fresh.append(number)
             body = TEMPLATE_HINT.sub("", issue["body"] or "").strip()
             body = re.sub(r"\n\s*\n+", "\n\n", body)
             text = f"=== #{number}: {issue['title']} ===\nOpened {issue['createdAt'][:10]} by {author} ({issue['authorAssociation']}). Labels: {labels}.\n"
@@ -853,6 +863,14 @@ class IssueTags:
                 if item["status"] == "free" and item["number"] in triage:
                     item["status"] = "waiting"
                     reason = f"It still waits for the maintainers' triage or approval (its label {triage[item['number']]})."
+                # Fresh: it waits until it is FRESH_HOURS old, and is read again then. A fresh one was fixed by its author,
+                # a core developer or the project's bot within the hour, again and again, while our agent worked on it.
+                elif item["status"] == "free" and item["number"] in fresh:
+                    item["status"] = "waiting"
+                    reason = (
+                        f"Opened less than {FRESH_HOURS} hours ago: its author or the project's people often fix a fresh issue "
+                        "themselves within hours, so it waits until then."
+                    )
                 # The merge by the rules (see the top of this file): the first that holds.
                 merge = "likely"
                 why = "nothing stands in the way"
