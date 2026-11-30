@@ -123,7 +123,7 @@ class FakeVM:
     def desktop_vm(self, desktop):
         return self
 
-    def exec(self, command, timeout, *rest):
+    def exec(self, command, timeout, *rest, keep_line_ends=False):
         for part, stderr in self.errors.items():
             if part in command:
                 return subprocess.CompletedProcess(command, 1, "", stderr)
@@ -148,6 +148,9 @@ class FakeVM:
             stdout = self.history
         elif "base64 -w0" in command:
             stdout = base64.b64encode(self.picture).decode()
+        # Read as text, as VM.exec does unless asked to keep the line ends: every "\r\n" comes back as "\n".
+        if not keep_line_ends:
+            stdout = stdout.replace("\r\n", "\n")
         return subprocess.CompletedProcess(command, 0, stdout, "")
 
 
@@ -547,6 +550,23 @@ def test_pr_goes_to_its_reviewer_with_its_commits(agents, tools, job):
     assert job_now["status"] == "waiting_on_user"
     assert job_now["step"] == "draft"
     assert job_now["drafts"] == [draft["id"]]
+
+
+def test_koreader_16389_a_diff_keeps_its_windows_line_ends(agents, tools, job):
+    # A file of its change has Windows line ends: read as text, the diff's "\r\n" came back as "\n", and sending refused it
+    # ("patch does not apply").
+    crlf = DIFF.replace("\n+HELP", "\r\n+HELP").replace("[--verbose]'\n", "[--verbose]'\r\n")
+    agents.vm.diff = crlf
+    agents.vm.history = HISTORY.replace(DIFF, crlf)
+    after = dict(agents.jobs.get(job)["tests"]["after"], diff_hash=hashlib.sha256(crlf.encode()).hexdigest())
+    agents.jobs.update(job, tests={"before": None, "after": after})
+
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=job)))
+
+    assert result.get("is_error") is None
+    draft = agents.inbox.list()[0]
+    assert draft["diff"] == crlf
+    assert draft["commits"][0]["diff"] == crlf
 
 
 def test_branch_not_starting_at_base_keeps_no_commits(agents, tools, job):
