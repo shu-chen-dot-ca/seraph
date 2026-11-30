@@ -66,14 +66,16 @@ class GithubTools:
             if name not in names:
                 report[name] = "Not a full name (owner/name)."
 
-        # The same numbers the Repos page shows (repo_signals.py), worked out fresh. A few repos at a time:
-        # each is one heavy GraphQL query, and GitHub's secondary limits punish many at once. As many at a time
-        # as the tokens can run (token_balancer.py), so the rest don't sit in threads waiting for a turn.
+        # The same numbers the Repos page shows (repo_signals.py), worked out fresh and kept: what the agent is told here is
+        # what draft_pr and the pages go by (a fresh AI policy that wasn't kept said welcome while draft_pr held the PR to
+        # the older disclose). A few repos at a time: each is one heavy GraphQL query, and GitHub's secondary limits
+        # punish many at once. As many at a time as the tokens can run (token_balancer.py), so the rest don't sit in
+        # threads waiting for a turn.
         results = []
         step = BALANCER.slots("graphql")
         for start in range(0, len(names), step):
             batch = names[start:start + step]
-            results += await asyncio.gather(*[self.repo_signals.fetch(name) for name in batch], return_exceptions=True)
+            results += await asyncio.gather(*[self.repo_signals.refresh(name) for name in batch], return_exceptions=True)
 
         for name, data in zip(names, results):
             if isinstance(data, httpx.HTTPStatusError):
