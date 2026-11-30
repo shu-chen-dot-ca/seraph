@@ -34,3 +34,8 @@ def test_rustpython_10041_a_commit_trailer_the_rules_ask_for_ai_help_is_added():
 
 def test_rustpython_10041_the_pr_shows_output_as_code_blocks_where_reviewers_ask():
     assert "unless the project's reviewers ask for output as text: `check_activity`'s asks_for has code_blocks" in PROMPT
+
+
+def test_opencodex_8881_a_merge_is_made_when_a_maintainer_asks_for_one():
+    assert "- A merge instead, when a maintainer asks for a merge of the branch it goes into rather than a rebase" in PROMPT
+    assert "`when: after` with base the commit you merged" in PROMPT

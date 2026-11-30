@@ -146,6 +146,9 @@ class FakeVM:
         self.log = LOG
         self.history = HISTORY
         self.on_pr = ""
+        # The base, then each merge on the branch with its parents ("M P1 P2"); and a diff from another commit, by that commit.
+        self.merges = BASE_SHA + "\n"
+        self.diff_from = {}
         self.picture = PNG
         self.errors = {}
         self.global_env = {}
@@ -174,6 +177,11 @@ class FakeVM:
             stdout = "/home/sam/results.txt\n"
         elif "git diff" in command:
             stdout = self.diff
+            for base, text in self.diff_from.items():
+                if f"git diff {base}" in command:
+                    stdout = text
+        elif "rev-list --merges --parents" in command:
+            stdout = self.merges
         elif "rev-parse --verify" in command:
             stdout = BASE_SHA + "\n"
         elif "grep -ci" in command:
@@ -669,6 +677,33 @@ def test_opencodex_8881_a_rebase_keeps_a_maintainers_commits_on_the_pr_as_theirs
     agents.vm.on_pr = ""
     result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, rebase=True, body="")))
     assert "Your branch has commits that aren't yours" in result["content"][0]["text"]
+
+
+def test_opencodex_8881_a_new_version_may_merge_the_branch_it_goes_into(agents, tools, follow_up, monkeypatch):
+    # The maintainer asked for "a merge of current dev, not a rebase": measured from the PR's newest commit, the merged-in
+    # branch's 247 files went over the diff limit, so it could never be drafted.
+    merged = "f" * 40
+    merge = "m" * 40
+    monkeypatch.setattr(work_tools, "get_pr_status", lambda owner, name, number: {"state": "OPEN", "commits": {"nodes": [{"commit": {"oid": BASE_SHA}}]}})
+    agents.vm.merges = f"{BASE_SHA}\n{merge} {BASE_SHA} {merged}\n"
+    agents.vm.diff_from = {"origin/main": "x" * (work_tools.DIFF_LIMIT + 10)}
+    agents.vm.history = (
+        f"{NOREPLY}\n\x1e{merge}\x1f{BASE_SHA} {merged}\x1fSam Example\x1f{NOREPLY}\x1f2026-11-18T10:00:00+00:00\x1f"
+        f"Merge branch 'dev' into fix-help\n\x1f\n\x1e{COMMIT}\x1f{merge}\x1fSam Example\x1f{NOREPLY}\x1f2026-11-18T10:05:00+00:00\x1f"
+        f"fix(cli): word it as asked\n\x1f\n\n{DIFF}"
+    )
+    after = {"command": "pytest", "scope": "focused", "passed": True, "diff_hash": hashlib.sha256(DIFF.encode()).hexdigest()}
+    agents.jobs.update(follow_up, tests={"before": None, "after": after})
+
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, body="")))
+
+    assert result.get("is_error") is None
+    draft = agents.inbox.list()[0]
+    assert draft["diff"] == DIFF
+    assert draft["base_sha"] == BASE_SHA
+    assert [each["sha"] for each in draft["commits"]] == [merge, COMMIT]
+    assert draft["commits"][0]["merge_of"] == merged
+    assert "merge_of" not in draft["commits"][1]
 
 
 def test_branch_not_starting_at_base_keeps_no_commits(agents, tools, job):

@@ -196,6 +196,10 @@ class ReviewTools:
         if desktop is not None:
             vm = vm_record.desktop_vm(desktop)
             name = f"review-{draft['id']}.diff"
+            # The commit the diff is from: a merge version's is the commit it merges.
+            diff_base = draft["base_sha"]
+            if draft["commits"] and draft["commits"][0].get("merge_of"):
+                diff_base = draft["commits"][0]["merge_of"]
             body = diff if diff.endswith("\n") else diff + "\n"
             try:
                 result = await asyncio.to_thread(vm.exec, f"cat > {name}", 120, body)
@@ -205,9 +209,9 @@ class ReviewTools:
                     copy = f"~/review-{draft['id']}"
                     text += (
                         f"\n\nThe diff is in ~/{name}. The draft was made in {draft['path']}: check its code is still the draft's "
-                        f"(`cd {folder} && git add -A -N . && git diff {draft['base_sha']} | cmp - ~/{name} && echo same`) and work "
+                        f"(`cd {folder} && git add -A -N . && git diff {diff_base} | cmp - ~/{name} && echo same`) and work "
                         f"there, leaving it as you found it. If the author changed it since, check a copy instead: `git -C {folder} "
-                        f"worktree add {copy} {draft['base_sha']} && git -C {copy} apply ~/{name}` (and `git -C {folder} worktree "
+                        f"worktree add {copy} {diff_base} && git -C {copy} apply ~/{name}` (and `git -C {folder} worktree "
                         f"remove --force {copy}` when done)."
                     )
             except Exception as error:

@@ -803,7 +803,10 @@ class WorkTools:
                 "after git fetch origin), the diff is the PR's whole change on top of it, and approving force-pushes your commits "
                 "onto the PR's branch (refused if the branch moved since). The PR's own commits may stay as they are (they are "
                 "the user's), and so may commits someone else (a maintainer) pushed onto the PR: they go out as theirs; title "
-                "is the subject of your last commit. "
+                "is the subject of your last commit. A new version may start with one merge of the branch the PR goes into (a "
+                "maintainer asked for a merge, not a rebase): the PR's newest commit, then the merge, then your commits; base "
+                "is still the PR's newest commit, the diff is read from the merged commit (so is run_tests' base), and it goes "
+                "out as a merge. "
                 "repo: a new PR to another repo than the job's, where the maintainers want the fix made (path is your clone of "
                 "that repo; its rules and pr_examples apply). Binary files in the change (a rebuilt data file, an image) go too, "
                 "as git's binary patch. "
@@ -3287,11 +3290,29 @@ class WorkTools:
             template = None
             left_out = ""
 
+        # A new version that merges the branch the PR goes into (a maintainer asked for a merge, not a rebase): the PR's
+        # newest commit (base), then one merge of a commit of that branch, then the agent's own commits. Its change is read
+        # from the merged commit, the way GitHub shows the PR once it is pushed: from base it held everything the other
+        # branch gained, over the limit, and a maintainer's merge could never be drafted.
+        merge_of = None
+        if pr is not None and not rebase:
+            command = f"cd {folder} && git rev-parse --verify {base}^{{commit}} && git rev-list --merges --parents {base}..HEAD"
+            try:
+                result = await asyncio.to_thread(vm.exec, command, 60)
+            except Exception as error:
+                return {"content": [{"type": "text", "text": f"Could not reach the VM: {error}"}], "is_error": True}
+            lines = [line.split() for line in result.stdout.strip().split("\n")]
+            if result.returncode == 0 and len(lines) == 2 and len(lines[1]) == 3 and lines[1][1] == lines[0][0]:
+                merge_of = lines[1][2]
+        diff_base = base
+        if merge_of is not None:
+            diff_base = merge_of
+
         # -N marks new files as "intent to add", so git diff shows them too. head stops a huge diff
         # inside the VM (one byte over the limit is enough to tell), so it never fills this machine's memory. Every diff
         # here is read with its line ends as they are (VM.exec keep_line_ends): with "\r\n" read as "\n", the change to a
         # file with Windows line ends didn't apply to it when it was sent.
-        command = f"set -o pipefail; cd {folder} && git add -A -N . && git diff {base} | head -c {DIFF_LIMIT + 1}"
+        command = f"set -o pipefail; cd {folder} && git add -A -N . && git diff {diff_base} | head -c {DIFF_LIMIT + 1}"
         try:
             result = await asyncio.to_thread(vm.exec, command, 120, keep_line_ends=True)
         except Exception as error:
@@ -3323,7 +3344,7 @@ class WorkTools:
         # textconv, so the bytes as they are), and that is checked.
         readable = diff
         if re.search(r"^Binary files .+ differ$", diff, re.M):
-            command = f"set -o pipefail; cd {folder} && git diff --binary {base} | head -c {BINARY_DIFF_LIMIT + 1}"
+            command = f"set -o pipefail; cd {folder} && git diff --binary {diff_base} | head -c {BINARY_DIFF_LIMIT + 1}"
             try:
                 result = await asyncio.to_thread(vm.exec, command, 120, keep_line_ends=True)
             except Exception as error:
@@ -3342,7 +3363,7 @@ class WorkTools:
                         text = text.replace(value, "[hidden]")
                 return {"content": [{"type": "text", "text": text}], "is_error": True}
             draft_diff = result.stdout
-            command = f"set -o pipefail; cd {folder} && git diff --text --no-textconv {base} | head -c {BINARY_DIFF_LIMIT + 1}"
+            command = f"set -o pipefail; cd {folder} && git diff --text --no-textconv {diff_base} | head -c {BINARY_DIFF_LIMIT + 1}"
             try:
                 result = await asyncio.to_thread(vm.exec, command, 120, keep_line_ends=True)
             except Exception as error:
@@ -3406,6 +3427,8 @@ class WorkTools:
                 "The code changed since the tests last passed (or the test run left new files behind: add those to "
                 ".git/info/exclude). Run run_tests with when: after again on the code as it is now, then draft."
             )
+            if merge_of is not None:
+                text += f" Your branch merges {merge_of[:10]}: run them with base {merge_of}, the commit it merges."
             return {"content": [{"type": "text", "text": text}], "is_error": True}
 
         # The commit the diff starts from, as it is now: sending the PR builds it on that commit (github_account.py),
@@ -3457,9 +3480,13 @@ class WorkTools:
         # Every commit must be the agent's own, by the VM's git address: never someone else's fix cherry-picked in, and no
         # co-authors (the user's rule). The first line printed is that address, possibly empty; the second how many
         # Co-authored-by lines the commit messages have; then each commit.
+        # Without what a merge brought in: the other branch's commits are no one's here.
+        commits_range = f"{base}..HEAD"
+        if merge_of is not None:
+            commits_range = f"{base}..HEAD ^{merge_of}"
         command = (
-            f"cd {folder} && echo \"$(git config user.email)\" && echo \"$(git log --format=%B {base}..HEAD | grep -ci '^co-authored-by:')\" && "
-            f"git log --format=%ae%x1f%an%x1f%h%x1f%s {base}..HEAD"
+            f"cd {folder} && echo \"$(git config user.email)\" && echo \"$(git log --format=%B {commits_range} | grep -ci '^co-authored-by:')\" && "
+            f"git log --format=%ae%x1f%an%x1f%h%x1f%s {commits_range}"
         )
         try:
             result = await asyncio.to_thread(vm.exec, command, 60)
@@ -3521,10 +3548,14 @@ class WorkTools:
         # The branch's commits on top of base, as they are: sending replays them (their messages), so the history goes
         # out too. %x1e starts each commit, %x1f splits its fields, its patch comes last; the VM's git address comes
         # first. None kept when the branch has a merge, doesn't start right at base, or is too big: sending then makes one
-        # commit (github_account.py).
+        # commit (github_account.py). But the one merge of a merge version, first: its change is read from the commit it
+        # merges, and sending makes it a merge again.
+        no_merges = f"test -z \"$(git rev-list --merges {base}..HEAD)\" && "
+        if merge_of is not None:
+            no_merges = ""
         command = (
-            f"set -o pipefail; cd {folder} && git config user.email && test -z \"$(git rev-list --merges {base}..HEAD)\" && "
-            f"git log --reverse -p --format=%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%B%x1f {base}..HEAD | head -c {DIFF_LIMIT + 1}"
+            f"set -o pipefail; cd {folder} && git config user.email && {no_merges}"
+            f"git log --reverse -p --format=%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%B%x1f {commits_range} | head -c {DIFF_LIMIT + 1}"
         )
         try:
             result = await asyncio.to_thread(vm.exec, command, 120, keep_line_ends=True)
@@ -3536,7 +3567,17 @@ class WorkTools:
             vm_email = result.stdout.split("\x1e")[0].strip()
             for record in result.stdout.split("\x1e")[1:]:
                 fields = record.split("\x1f", 6)
-                if len(fields) != 7 or fields[1] != parent:
+                if len(fields) != 7 or fields[1].split(" ")[0] != parent:
+                    commits = []
+                    break
+                # The merge: its change from the commit it merges, the way sending builds it.
+                if merge_of is not None and fields[1] == f"{parent} {merge_of}":
+                    try:
+                        merged = await asyncio.to_thread(vm.exec, f"cd {folder} && git diff {merge_of} {fields[0]}", 120, keep_line_ends=True)
+                    except Exception as error:
+                        return {"content": [{"type": "text", "text": f"Could not reach the VM: {error}"}], "is_error": True}
+                    fields[6] = merged.stdout
+                elif fields[1] != parent:
                     commits = []
                     break
                 subject = fields[5].strip().split("\n")[0]
@@ -3552,7 +3593,17 @@ class WorkTools:
                     "vm_email": vm_email,
                     "diff": fields[6].lstrip("\n"),
                 })
+                if fields[1] != parent:
+                    commits[-1]["merge_of"] = merge_of
                 parent = fields[0]
+        # A merge goes out as a merge or not at all: made one commit, it would put all the other branch gained on the PR
+        # as the user's change.
+        if merge_of is not None and (not commits or "merge_of" not in commits[0]):
+            text = (
+                f"Your branch merges {merge_of[:10]}, but its commits can't be replayed: make it the PR's newest commit, then "
+                "the merge, then your own commits (all of them on top of each other, nothing in between), and draft again."
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
         # Their commits go out only as theirs, one by one: folded into one commit of the user's they would go out as the
         # user's work.
         if theirs and not commits:
@@ -3640,6 +3691,8 @@ class WorkTools:
         what = f"branch {branch} against {args['base']}"
         if pr is not None:
             what = f"a new version of {pr}, on top of its newest commit"
+        if merge_of is not None:
+            what = f"a new version of {pr} that merges {merge_of[:10]} into it, its change shown from that commit"
         if rebase:
             what = f"a rebase of {pr} on {base_sha[:10]}, replacing its commits when it is sent"
         # The user skipped the checks: no reviewer, it is in their Inbox at once.
