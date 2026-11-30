@@ -23,3 +23,10 @@ def test_orca_50553_older_issues_about_the_same_thing_are_looked_for_before_the_
     # claim went out before the agent found it.
     assert "Look the same way for older issues about the same thing (`is:issue`" in PROMPT
     assert "an open one a maintainer is assigned to, or one whose fix the maintainers turned down" in PROMPT
+
+
+def test_rustpython_10041_a_commit_trailer_the_rules_ask_for_ai_help_is_added():
+    # Its AGENTS.md asks AI-assisted commits for an Assisted-by trailer; ours had only a line in the PR's text, as if the
+    # trailer were a co-author's credit.
+    assert "When its rules ask for a trailer in each commit for that (`Assisted-by: AGENT_NAME:MODEL_VERSION`)" in PROMPT
+    assert "it names a tool, not a co-author" in PROMPT
