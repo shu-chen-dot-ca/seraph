@@ -16,3 +16,10 @@ def test_rq_2609_a_timing_fix_is_tried_in_every_order():
     # The reviewer slowed the other worker down and passed the draft; a bot found the race with a faster one.
     assert "for a fix of timing or a race every order the two sides can run in (the other side faster as well as slower" in PROMPT
     assert "for a timing or race fix each side faster and slower than the other" in PROMPT
+
+
+def test_orca_50553_older_issues_about_the_same_thing_are_looked_for_before_the_claim():
+    # It repeated an older open issue a maintainer was assigned to, whose earlier fix the maintainers had turned down; the
+    # claim went out before the agent found it.
+    assert "Look the same way for older issues about the same thing (`is:issue`" in PROMPT
+    assert "an open one a maintainer is assigned to, or one whose fix the maintainers turned down" in PROMPT
