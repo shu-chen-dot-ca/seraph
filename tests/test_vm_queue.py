@@ -159,9 +159,18 @@ def test_agent_is_in_one_vms_line_at_a_time(vms, queue):
     assert vms.get("vm2").desktops[1]["holder"] is None
 
 
-def test_desktop_the_vm_does_not_have_is_refused(queue):
-    with pytest.raises(ValueError, match="vm1 has no desktop 4; its desktops are 1"):
-        queue.join("vm1", "agent_a", desktop=4)
+def test_desktop_past_the_most_a_vm_can_have_is_refused(queue):
+    with pytest.raises(ValueError, match=f"There is no desktop {MAX_DESKTOPS + 1}"):
+        queue.join("vm1", "agent_a", desktop=MAX_DESKTOPS + 1)
+
+
+def test_desktop_the_vm_does_not_have_right_now_is_waited_for(vms, queue):
+    # Shut down while nobody used it, or taken back: the app adds it again once there is room (Agents.watch_room).
+    place = queue.join("vm1", "agent_a", desktop=4)
+
+    assert place == 1
+    assert vms.get("vm1").desktops[1]["holder"] is None
+    assert vms.get("vm1").wants == {"agent_a": 4}
 
 
 # --- The line's order ----------------------------------------------------------------------------------------------
