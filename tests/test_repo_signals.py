@@ -744,6 +744,43 @@ def test_bulwarkmail_guide_the_ai_lines_point_to_is_read_as_raw_text(github, sto
     assert "you don't need to say that you did" in signals["_policy_text"]
 
 
+def test_koreader_16409_a_rule_to_write_the_description_yourself_is_read(github, store):
+    # Its PR template closes a PR whose author didn't write its description, without a word on AI: the policy was none,
+    # and agents were given its issues.
+    rule = "This pull request may be closed if you did not write the description explaining the change yourself. A tool does not know why you want to make this change."
+    github["repo"]["prTemplateLower"] = {"text": f"## Description\n{rule}\n\n## Checklist\n- [ ] The tests pass\n"}
+
+    signals = asyncio.run(store.fetch("acme/tool", judged=False))
+
+    assert signals["_policy_text"] == f"=== .github/pull_request_template.md (only the lines about AI)\n{rule}"
+
+
+def test_diesel_5418_a_rule_to_write_descriptions_on_your_own_is_read(github, store):
+    # Its rule against agent-written PR descriptions sat on a line of its own, next to the lines about AI.
+    rule = "We ask you to write pull request descriptions and discussion comments on your own."
+    github["repo"]["contributing"] = {
+        "text": f"## Usage of LLMs/AI agents\nThe usage of LLMs/AI needs to be disclosed.\n{rule}\nRun the tests before you push.\n"
+    }
+
+    signals = asyncio.run(store.fetch("acme/tool", judged=False))
+
+    assert rule in signals["_policy_text"]
+    assert "Run the tests" not in signals["_policy_text"]
+
+
+def test_koreader_16409_writing_it_yourself_is_no_ai_to_claude(github, store):
+    rule = "This pull request may be closed if you did not write the description yourself."
+    github["repo"]["prTemplateLower"] = {"text": rule + "\n"}
+    github["claude"]["tag"] = {"tag": "no_ai", "quote": rule, "file": ".github/pull_request_template.md"}
+
+    signals = asyncio.run(store.fetch("acme/tool"))
+
+    asked = [prompt for kind, prompt in github["prompts"] if kind == "tag"][0]
+    assert "A rule that contributors write the PR's description or their comments themselves" in asked
+    assert "- none: the passages say nothing about AI, nor about who writes a pull request's text." in asked
+    assert signals["ai_policy"]["tag"] == "no_ai"
+
+
 def test_policy_links_never_reach_this_computer_or_its_network(github, store):
     github["repo"]["contributing"] = {"text": "Our AI policy: https://127.0.0.1/ai-policy and https://localhost/ai-policy and https://192.168.1.10/ai-policy\n"}
 

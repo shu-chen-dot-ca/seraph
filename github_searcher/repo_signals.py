@@ -88,8 +88,10 @@ again at most every ATMOSPHERE_DAYS days, or sooner when asks_for is from before
 
 ai_policy comes from the files where projects say it (POLICY_FILES), the organization's AI_POLICY.md (in its .github
 repo, for all its repos) and the policy or guide pages the lines about AI link to (POLICY_LINKS). Code finds the lines
-that mention AI (the files made for AI tools are read whole), and Claude reads them, with the atmosphere's summary of
-how reviews of outside PRs go, and names the stance, the strictest rule deciding:
+that mention AI, and
+the ones asking contributors to write something themselves (OWN_WRITING: a PR template's "may be closed if you did not
+write the description yourself" says nothing of AI); the files made for AI tools are read whole. Claude reads them, with
+the atmosphere's summary of how reviews of outside PRs go, and names the stance, the strictest rule deciding:
     welcome   AI-assisted contributions are fine, also when they say there is no need to say AI helped (bulwarkmail's
               guide: "You don't need to say that you did"; it was disclose before, and our PRs carried an AI line)
     disclose  allowed, under conditions an AI agent can meet (say so, the user reviews it, ...). A PR template's field
@@ -97,11 +99,12 @@ how reviews of outside PRs go, and names the stance, the strictest rule deciding
               else isn't (kestra's "AI Authors" section only checks that the template was read)
     no_ai     not for us: AI-generated contributions are banned, or AI may only help a human author (it mustn't write
               most of the code or decide the PR's shape, PR descriptions, issues and comments must be written by a
-              human, or agents mustn't open PRs, issues or comments on their own). Our agents write the code and the
-              text, so we don't work there at all (backend/issues_api.py)
+              human, also said as "write it yourself", or agents mustn't open PRs, issues or comments on their own). Our
+              agents write the code and the text, so we don't work there at all (backend/issues_api.py)
     unclear   AI is mentioned, but what's allowed isn't said; or its files welcome AI but its maintainers close outside
               PRs that look AI-made (hydro: AGENTS.md, yet #3295 was closed as "an autonomously generated PR")
-    none      nothing about AI in those files (no Claude call)
+    none      nothing about AI in those files (no Claude call), or nothing about AI or who writes a PR's text in the
+              lines read (Claude's answer)
 basis is those lines and that summary, hashed: Claude is only asked again when they change, or when the policy is from
 before POLICY_VERSION (backend/repos_api.py keep_signals reads every one but no_ai again once). A failed ask is
 "unclear" with an empty basis, so the next fetch asks again.
@@ -166,6 +169,10 @@ MAINTAINERS = ["OWNER", "MEMBER", "COLLABORATOR"]
 BEGINNER = re.compile(r"good.?first|first.?timer|beginner|easy|help.?wanted", re.IGNORECASE)
 # "AI" only in capitals (not "said"), the rest in any case.
 AI_WORDS = re.compile(r"\bAI\b|\bA\.I\.|(?i:\bllms?\b|chatgpt|copilot|\bgenai\b|generative|large language model|machine.generated|\bclaude\b|\bgemini\b|vibe.cod)")
+# A rule that the contributor writes something themselves, often without a word about AI: "this pull request may be closed
+# if you did not write the description yourself", "we ask you to write pull request descriptions and discussion comments
+# on your own". Read like a line about AI.
+OWN_WRITING = re.compile(r"(?i)\bwr(?:ite|ote|itten|iting)\b.{0,80}\b(?:yourself|your own|by (?:a )?human|by hand)\b")
 # AI code reviewers' bot logins (GitHub apps): CodeRabbit, Copilot, Gemini Code Assist, Sourcery, Greptile, Cursor's
 # Bugbot, Qodo, Ellipsis, Korbit, Bito, CodeAnt, Claude, Codex, Devin, Amazon Q, cubic, Entelligence, LlamaPReview.
 AI_REVIEWERS = re.compile(
@@ -205,13 +212,15 @@ POLICY_LINKS = 3
 PAGE_LINES = 20
 CONTRIBUTING_FILES = ["contributing", "contributingRst", "githubContributing", "docsContributing"]
 PR_TEMPLATE_FILES = ["prTemplate", "prTemplateLower"]
-POLICY_TAGS = ["welcome", "disclose", "no_ai", "unclear"]
+POLICY_TAGS = ["welcome", "disclose", "no_ai", "unclear", "none"]
 # Goes up when what the tags mean or what they are read from changes: a policy from before is asked again (2: AI only
 # as a human's helper is no_ai. 3: AGENT_POLICY.md, the organization's AI_POLICY.md and the policy pages the lines about
 # AI link to are read too; harper, nextcloud, rust-clippy. 4: a guide the lines about AI point to is read too, allowing AI
 # with no need to say so is welcome, an AI section of the PR template that asks for no disclosure isn't disclose, and
-# maintainers closing PRs that look AI-made make it unclear; bulwarkmail, kestra, hydro).
-POLICY_VERSION = 4
+# maintainers closing PRs that look AI-made make it unclear; bulwarkmail, kestra, hydro. 5: rules that the contributor
+# writes a PR's description or comments themselves are read too, with no word on AI: they were disclose or none, and
+# no_ai in writing).
+POLICY_VERSION = 5
 TONES = ["warm", "neutral", "strict", "curt"]
 # What reviewers ask contributors for, and what each means (for Claude; the frontend has labels for them).
 ASKS = {
@@ -739,7 +748,7 @@ class RepoSignals:
             for line in text.splitlines():
                 if lines_left <= 0:
                     break
-                if AI_WORDS.search(line):
+                if AI_WORDS.search(line) or OWN_WRITING.search(line):
                     matching.append(line.strip()[:LINE_CHARS])
                     lines_left -= 1
             if matching:
@@ -783,7 +792,7 @@ class RepoSignals:
                 text = re.sub(r"[ \t\r\f\v]+", " ", text)
             matching = []
             for line in text.splitlines():
-                if AI_WORDS.search(line) and len(matching) < PAGE_LINES:
+                if (AI_WORDS.search(line) or OWN_WRITING.search(line)) and len(matching) < PAGE_LINES:
                     matching.append(line.strip()[:LINE_CHARS])
             if matching:
                 excerpts.append(f"=== {url} (a policy page the lines above link to; only its lines about AI)\n" + "\n".join(matching))
@@ -914,12 +923,15 @@ class RepoSignals:
                 "help a human author: AI must not write most of the code, be the main author or decide the PR's structure, "
                 "PR descriptions, issues or comments must be written by a human (or AI-created ones are banned), or AI agents "
                 "must not open pull requests, issues or comments on their own. Such rules exclude an AI coding agent even when "
-                "they also allow AI as a tool with disclosure.\n"
+                "they also allow AI as a tool with disclosure. A rule that contributors write the PR's description or their "
+                "comments themselves ('write it yourself', 'on your own', a PR may be closed when its author didn't write its "
+                "description) is one too, with or without a word about AI.\n"
                 "- unclear: AI is mentioned, but these passages don't say what is allowed (e.g. they are about the project's "
                 "own AI features). Also when they would be welcome or disclose, but how reviews of outside pull requests go "
                 "(below, when known) says the maintainers close ones that look AI-made or auto-generated: no_ai still wins "
                 "when the passages say so.\n"
-                "quote: the one sentence that decides it, copied exactly, at most 200 characters; empty for unclear. "
+                "- none: the passages say nothing about AI, nor about who writes a pull request's text.\n"
+                "quote: the one sentence that decides it, copied exactly, at most 200 characters; empty for unclear and none. "
                 "file: the file it is from.\n\n"
                 f"How reviews of outside pull requests go lately: {reviews or 'not known'}\n\n"
                 f"{policy_text}"
