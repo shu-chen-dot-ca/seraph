@@ -11,6 +11,8 @@ own_token for one of your repositories, which may be private: they go with your 
 import re
 from urllib.parse import parse_qs, quote, urlparse
 
+import httpx
+
 from github_searcher.token_balancer import BALANCER
 
 # GitHub answers by request, so opening a repo or a file again is instant. Agents clear it
@@ -1244,6 +1246,24 @@ def get_full_thread(owner: str, repo: str, number: int, own_token: str | None = 
             return None
         raise ValueError(data["errors"][0]["message"])
     return data["data"]["repository"]["issueOrPullRequest"]
+
+
+def get_run_jobs(owner: str, repo: str, run_id: int) -> list[dict]:
+    # A GitHub Actions run's jobs, the first 100, each with its name, status, conclusion and link. Never cached.
+    response = BALANCER.request("GET", f"https://api.github.com/repos/{owner}/{repo}/actions/runs/{run_id}/jobs", params={"per_page": 100})
+    response.raise_for_status()
+    return response.json()["jobs"]
+
+
+def get_job_log(owner: str, repo: str, job_id: int) -> str:
+    # A GitHub Actions job's whole log, as text. Only a signed-in request gets it (a job's page says "Sign in to view
+    # logs" to everyone else): GitHub answers with a short-lived link to the file, which is read without the token. Never
+    # cached.
+    response = BALANCER.request("GET", f"https://api.github.com/repos/{owner}/{repo}/actions/jobs/{job_id}/logs")
+    if response.status_code in [301, 302]:
+        response = httpx.get(response.headers["location"], follow_redirects=True, timeout=60)
+    response.raise_for_status()
+    return response.text
 
 
 def get_check_runs(owner: str, repo: str, sha: str, own_token: str | None = None) -> list[dict]:
