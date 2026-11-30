@@ -355,6 +355,13 @@ def test_openclaw_206820_the_prs_its_comments_link_are_looked_up(monkeypatch, gi
     assert repository["mentioned"][90]["title"] == "Fix it"
 
 
+def test_vercel_ai_25550_a_label_saying_its_being_worked_on_is_someone_on_it(tags, prompts):
+    # The project's own bot worked on it, and said so with a label (factory-active): an agent was given it anyway.
+    asyncio.run(tags.tag_batch("owner/repo", [7]))
+
+    assert "a label says someone is working on it (in progress, WIP, claimed, the project's own bot's active or working label)" in prompts[0]
+
+
 def test_orca_50889_an_issue_opened_less_than_a_day_ago_waits(tags, github):
     # Opened at 13:22, given to an agent at 13:28, fixed by the project's main contributor at 14:01 while our fix was
     # ready: a fresh issue's author, a core developer or the project's bot often fix it themselves within hours.
