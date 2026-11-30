@@ -193,10 +193,23 @@ def test_not_signed_in(account, inbox, tmp_path):
 def test_sent_draft_isnt_sent_again(account, inbox, went):
     draft = inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Done.", target=PR)
     inbox.mark_sent(draft["id"], {"kind": "comment", "url": "https://github.com/owner/proj/pull/40#issuecomment-1"})
+    inbox.decide(draft["id"], "approved")
 
     with pytest.raises(SendError, match="on GitHub already"):
         account.send(draft["id"])
     assert went == []
+
+
+def test_local_deep_research_9211_a_draft_sent_before_its_approval_is_given_as_it_went(account, inbox, went):
+    # The app restarted after its new description went to GitHub and before the draft was approved: five seconds later the
+    # next round sent it again, and "It is on GitHub already" was reported as a failed send.
+    draft = inbox.create("edit", "agent-1", "fix(rag): close indexing tasks", "The new description.", target=PR)
+    inbox.mark_sent(draft["id"], {"kind": "edit", "url": "https://github.com/owner/proj/pull/40"})
+
+    sent = account.send(draft["id"])
+
+    assert went == []
+    assert sent["sent"]["url"] == "https://github.com/owner/proj/pull/40"
 
 
 def test_questions_never_go_to_github(account, inbox, went):

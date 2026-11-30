@@ -319,6 +319,11 @@ class GithubAccount:
         headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {account['token']}", "X-GitHub-Api-Version": "2022-11-28"}
         with self.send_lock:
             draft = self.inbox.get(draft_id)
+            # Sent, and still pending: the app stopped (a restart) after it went and before it was approved. It is given
+            # as it went, for the caller to approve, never sent again (the next round's send was reported as failed, "It is
+            # on GitHub already", seconds after the PR went out). One decided already isn't sent again either.
+            if draft["sent"] is not None and draft["status"] == "pending":
+                return draft
             if draft["sent"] is not None:
                 raise SendError(f"It is on GitHub already: {draft['sent']['url']}")
             if draft["kind"] not in ["pr", "comment", "edit"]:
