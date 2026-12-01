@@ -6,7 +6,8 @@ shows the user assigned (mcp-memory-service#1912). A claim whose job ended is ne
 an edit of a job waits for that job's new version of a PR (openmed#5413). An edit still goes when only a review bot's own
 block in the description changed since (tabularis#1676). The replayed commits go out as the user: the
 VM's git address becomes the user's noreply address and every Signed-off-by line becomes theirs (LMCache#6430);
-someone else's commit never goes. A send cut off after GitHub opened the PR keeps that PR (openmed#5512).
+someone else's commit never goes. A send cut off after GitHub opened the PR keeps that PR (openmed#5512). A diff that
+doesn't apply to the commit it starts from goes back to its agent (koreader#16389).
 
 GitHub is a fake here (httpx.MockTransport): answers set by each test, and git trees worked out from what is posted,
 as GitHub does. Nothing reaches GitHub, AWS or anything else. The Inbox, the jobs and the signed-in account are kept in
@@ -533,6 +534,19 @@ def test_commits_that_dont_replay_become_one_commit(account, inbox, github, clie
     assert len(commits) == 1
     assert commits[0]["message"] == f"fix(cli): list every flag\n\n{SIGNED_OFF}"
     assert commits[0]["parents"] == [BASE_SHA]
+
+
+def test_koreader_16389_a_diff_that_doesnt_apply_goes_back_to_its_agent(account, inbox, github, client):
+    # The file has Windows line ends, and the draft's diff was read without them: it could never apply, and its automatic
+    # send failed again every ten minutes instead of going back to its agent.
+    windows = OLD.replace(b"\n", b"\r\n")
+    github.answers[("GET", f"/repos/{FORK}/git/blobs/{OLD_BLOB}")] = (200, {"content": base64.b64encode(windows).decode()})
+    pr = inbox.create("pr", "agent-1", "fix(cli): list every flag", "Fixes #12.", repo=PROJECT, target=ISSUE, diff=DIFF,
+                      branch="fix-help", base="origin/main", base_sha=BASE_SHA, commits=[FIRST, SECOND])
+
+    with pytest.raises(RedraftError, match="doesn't apply to the commit the agent started from"):
+        account.send_pr(client, ACCOUNT, inbox.get(pr["id"]))
+    assert [path for method, path, body in github.requests if method == "POST" and path == f"/repos/{PROJECT}/pulls"] == []
 
 
 def test_work_on_the_main_branch_goes_out_on_a_fix_branch(account, inbox, github, client):

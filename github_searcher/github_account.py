@@ -168,8 +168,9 @@ class SendError(Exception):
 
 
 class RedraftError(SendError):
-    """A draft that can never go as it was drafted: the PR's branch, or its title and description, changed on GitHub since.
-    Sending it again changes nothing: its agent drafts it again on what is there now (backend/repo_automation_api.py)."""
+    """A draft that can never go as it was drafted: the PR's branch, or its title and description, changed on GitHub since,
+    or its diff doesn't apply to the commit it starts from. Sending it again changes nothing: its agent drafts it again on
+    what is there now (backend/repo_automation_api.py)."""
 
 
 class GithubAccount:
@@ -653,9 +654,11 @@ class GithubAccount:
                 if entry["mode"] == "100755":
                     target.chmod(0o755)
 
+            # One that doesn't apply never will, however often it is sent (a draft from before Windows line ends were kept
+            # in its diff): its agent drafts it again from its folder.
             result = subprocess.run(["git", "apply", str(patch)], cwd=work, capture_output=True, text=True, env=GIT_ENV)
             if result.returncode != 0:
-                raise SendError(f"The diff doesn't apply to the commit the agent started from: {result.stderr.strip()}")
+                raise RedraftError(f"The diff doesn't apply to the commit the agent started from ({result.stderr.strip()}): Redraft, so the agent makes it again from its folder.")
 
             # What each path is now: gone (deleted, or the old name of a rename), or a file to upload.
             # A link is read as a link, never followed, so nothing outside the folder can get in.
