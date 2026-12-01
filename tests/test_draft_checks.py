@@ -8,7 +8,7 @@ a co-author, or a git address other than the user's noreply one (openmed#5425, #
 else's PR closes the issue (repowise#5369) or another job's version of the same PR waits (openmed#5511). A claim comes
 only once the job is taken (repowise#5421); one comment per round on a thread, and none to a bot (grimmory#3112),
 but a command the project's rules quote may follow it (psalm#15499), and a newer comment may take the place of the
-job's own that still waits (solidity#17314).
+job's own that still waits (solidity#17314). A long thread comes from read_issue in parts (tabularis#1676).
 Pictures the agent drew (matplotlib) are refused.
 
 The Agents manager is a stand-in: the real Jobs and Inbox in pytest's temporary folder (never DATA_DIR), and a VM whose
@@ -443,6 +443,29 @@ def test_project_boards_a_token_cant_read_are_left_out(tools, follow_up, monkeyp
     result = asyncio.run(tools.read_issue({"thread": PR}))
 
     assert "project_boards" not in json.loads(result["content"][0]["text"])
+
+
+def test_tabularis_1676_a_long_thread_comes_in_parts(tools, follow_up, monkeypatch):
+    # Rounds of review bots' notes made the PR's thread 140,000 characters: more than one tool answer may be, so it went to
+    # a file the agent can't open, and its reviewer read the thread through GitHub's API in its browser instead.
+    thread = copy.deepcopy(PR_THREAD)
+    thread["comments"]["nodes"] = [
+        {"createdAt": f"2026-12-01T10:{minute:02d}:00Z", "author": {"login": "coderabbitai", "__typename": "Bot"}, "authorAssociation": "NONE", "body": f"Review {minute}: " + "x" * 9000}
+        for minute in range(10)
+    ]
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: copy.deepcopy(thread))
+    monkeypatch.setattr(work_tools, "get_project_status", lambda owner, name, number: [])
+
+    parts = [asyncio.run(tools.read_issue({"thread": PR, "part": part}))["content"][0]["text"] for part in [1, 2, 3]]
+
+    assert all(len(text) < 50_000 for text in parts)
+    assert parts[0].startswith(f"{PR} is long: it comes in 3 parts, and this is part 1.")
+    assert parts[0].endswith("[It goes on: read_issue with part 2.]")
+    assert "Review 0: " in parts[0]
+    assert "Review 9: " in parts[2]
+    result = asyncio.run(tools.read_issue({"thread": PR, "part": 4}))
+    assert result["is_error"] is True
+    assert result["content"][0]["text"] == f"{PR} comes in 3 parts: part is 1 to 3."
 
 
 def test_local_deep_research_9402_a_version_waits_for_a_fresh_read_of_its_round(tools, follow_up):

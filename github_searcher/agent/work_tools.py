@@ -216,6 +216,9 @@ TEST_TIMEOUT = long_runs.RUN_LIMIT_SECONDS
 # How long ago read_issue may have read an issue or PR for a comment on it, for taking it (a fix_issue job going past
 # understand), or for closing it: newer comments, PRs and checks may have come since.
 READ_SECONDS = 60 * 60
+# read_issue answers in parts of at most this many characters: a PR with rounds of review bots' notes came to 140,000,
+# more than one tool answer may be, and Claude Code put it in a file the agent has no tool to open.
+READ_PART_CHARS = 40_000
 # What a test run covers: focused, the basic checks (the tests that cover the change: the default), or full, the
 # project's official checks (what its rules ask to run before a PR, e.g. the whole suite and its lint script).
 TEST_SCOPES = ["full", "focused"]
@@ -566,8 +569,9 @@ class WorkTools:
                 "them), never someone else taking the issue, whatever role it shows. Read it before you take an issue, claim it, comment on it "
                 "or close it: draft_comment, close_issue and a fix_issue job going past understand refuse until you read it "
                 "within the hour. Read all of it, and every related PR it shows: someone may be on it, it may be fixed "
-                "already or a duplicate, or a maintainer may have said how (or whether) they want it done.",
-                {"type": "object", "properties": {"thread": {"type": "string"}}, "required": ["thread"]},
+                "already or a duplicate, or a maintainer may have said how (or whether) they want it done. A long thread "
+                "comes in parts: the first says how many, and part 2 and on give the rest.",
+                {"type": "object", "properties": {"thread": {"type": "string"}, "part": {"type": "integer"}}, "required": ["thread"]},
             )(self.read_issue),
             tool(
                 "close_issue",
@@ -1038,6 +1042,8 @@ class WorkTools:
             return f"Opening an issue on {args.get('repo')}: {args.get('title')}"
         if name == "update_branch":
             return f"Updating the branch of {args.get('pr')}"
+        if name == "read_issue" and isinstance(args.get("part"), int) and args["part"] > 1:
+            return f"Reading {args.get('thread')} in full, part {args.get('part')}"
         if name == "read_issue":
             return f"Reading {args.get('thread')} in full"
         if name == "close_issue":
@@ -2094,7 +2100,19 @@ class WorkTools:
                 f"{taken}: someone else is on it. Don't claim it, comment that you'd like it or start a second fix: on a "
                 "fix_issue job, close_issue with that link."
             )
-        return {"content": [{"type": "text", "text": json.dumps(result)}]}
+        # A long thread comes in parts of READ_PART_CHARS, read one by one with part.
+        text = json.dumps(result)
+        pieces = [text[start:start + READ_PART_CHARS] for start in range(0, len(text), READ_PART_CHARS)]
+        part = args.get("part") or 1
+        if not isinstance(part, int) or part < 1 or part > len(pieces):
+            text = f"{thread} comes in {len(pieces)} parts: part is 1 to {len(pieces)}."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        if len(pieces) == 1:
+            return {"content": [{"type": "text", "text": text}]}
+        text = f"{thread} is long: it comes in {len(pieces)} parts, and this is part {part}. Read them all.\n" + pieces[part - 1]
+        if part < len(pieces):
+            text += f"\n\n[It goes on: read_issue with part {part + 1}.]"
+        return {"content": [{"type": "text", "text": text}]}
 
     async def close_issue(self, args: dict) -> dict:
         try:
