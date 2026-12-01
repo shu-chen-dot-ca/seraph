@@ -3,7 +3,8 @@ commits are replayed.
 
 send() never lets a PR out before its claim is decided, nor, where the repo's rules want an assignment, before GitHub
 shows the user assigned (mcp-memory-service#1912). A claim whose job ended is never posted (repowise#5421). A comment or
-an edit of a job waits for that job's new version of a PR (openmed#5413). The replayed commits go out as the user: the
+an edit of a job waits for that job's new version of a PR (openmed#5413). An edit still goes when only a review bot's own
+block in the description changed since (tabularis#1676). The replayed commits go out as the user: the
 VM's git address becomes the user's noreply address and every Signed-off-by line becomes theirs (LMCache#6430);
 someone else's commit never goes. A send cut off after GitHub opened the PR keeps that PR (openmed#5512).
 
@@ -748,6 +749,49 @@ def test_opencodex_bot_unticking_the_checklist_isnt_a_change(account, edit, gith
     account.send_edit(client, ACCOUNT, edit)
 
     assert len([method for method, path, body in github.requests if method == "PATCH"]) == 1
+
+
+# The description as the agent saw it: the user's text, then two review bots' own blocks.
+BOTS_THEN = (
+    "Lists every flag.\n\n<!-- codesmith:footer -->\n[Prove it works](https://example.test/proof?expires=1)\n<!-- /codesmith:footer -->\n\n"
+    "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\n## Summary by CodeRabbit\n* Lists the flags.\n"
+    "<!-- end of auto-generated comment: release notes by coderabbit.ai -->"
+)
+
+
+def test_tabularis_1676_a_review_bots_block_written_again_after_a_push_isnt_a_change(account, inbox, edit, github, client):
+    # The new description was drafted with a new version. Once that was pushed, CodeRabbit wrote its summary again and
+    # codesmith its footer, and the description never went: it had changed since the agent drafted it.
+    now = BOTS_THEN.replace("expires=1", "expires=2").replace("* Lists the flags.", "* Lists every flag, and --verbose.")
+    github.answers[("GET", f"/repos/{PROJECT}/issues/40")] = (200, {
+        "user": {"login": "sam-example"},
+        "title": "Fix the help",
+        "body": now,
+        "html_url": "https://github.com/owner/proj/pull/40",
+    })
+    draft = inbox.create("edit", "agent-1", "fix(cli): list every flag in the help", "Lists every flag, and --verbose.",
+                         repo=PROJECT, target=PR, previous={"title": "Fix the help", "body": BOTS_THEN})
+
+    account.send_edit(client, ACCOUNT, inbox.get(draft["id"]))
+
+    patches = [body for method, path, body in github.requests if method == "PATCH"]
+    assert patches == [{"title": "fix(cli): list every flag in the help", "body": "Lists every flag, and --verbose."}]
+
+
+def test_a_change_beside_a_review_bots_block_still_counts(account, inbox, edit, github, client):
+    now = BOTS_THEN.replace("Lists every flag.", "Lists every flag. Edited by hand on GitHub.")
+    github.answers[("GET", f"/repos/{PROJECT}/issues/40")] = (200, {
+        "user": {"login": "sam-example"},
+        "title": "Fix the help",
+        "body": now,
+        "html_url": "https://github.com/owner/proj/pull/40",
+    })
+    draft = inbox.create("edit", "agent-1", "fix(cli): list every flag in the help", "Lists every flag, and --verbose.",
+                         repo=PROJECT, target=PR, previous={"title": "Fix the help", "body": BOTS_THEN})
+
+    with pytest.raises(RedraftError, match="changed since the agent drafted this"):
+        account.send_edit(client, ACCOUNT, inbox.get(draft["id"]))
+    assert [method for method, path, body in github.requests if method == "PATCH"] == []
 
 
 def test_edit_refused_when_the_text_changed_since(account, edit, github, client):

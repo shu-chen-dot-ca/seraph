@@ -60,7 +60,8 @@ A comment is posted on its issue or PR (its pictures go to your fork the same wa
 conversation on lines of code of the PR instead (on the PR, linking to it, when GitHub refuses that: an organization
 that restricts OAuth Apps), and with resolve that conversation is marked resolved after it.
 An edit (a new title and description for your own PR or issue) changes them on GitHub, only when it is yours and still
-has the text the agent saw ("previous"), else it refuses (the agent redrafts on the text as it is now).
+has the text the agent saw ("previous"), else it refuses (the agent redrafts on the text as it is now). A review bot's
+own block in it (BOT_BLOCK), which the bot writes again after every push, doesn't count.
 
 A PR draft with update_of is the agent's next version of your open PR (a follow-up: a reviewer asked for
 changes, or its checks failed), not a new PR. The PR is read first, with your token: it must be open, opened
@@ -150,6 +151,16 @@ FORK_WAIT = 120
 INLINE_BYTES = 1_000_000
 # git without the user's own git settings, and never looking for a repo above the temporary folder.
 GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": tempfile.gettempdir()}
+# A review bot's own block in a PR's description, between the HTML comments it marks it with (CodeRabbit's and cubic's
+# summaries, codesmith's footer), which the bot writes again after every push. Its end mark is its start mark's words
+# after "/" (<!-- x --> ... <!-- /x -->), after "end of" (<!-- This is an auto-generated comment: x --> ... <!-- end of
+# auto-generated comment: x -->), or with "end" for "start" (<!-- x:start --> ... <!-- x:end -->).
+BOT_BLOCK = re.compile(
+    r"<!--\s*(?P<a>[^<>\n]+?)\s*-->.*?<!--\s*/(?P=a)\s*-->"
+    r"|<!--\s*This is an? (?P<b>[^<>\n]+?)\s*-->.*?<!--\s*end of (?P=b)\s*-->"
+    r"|<!--\s*(?P<c>[^<>\n]+?)[\s:_-]start\s*-->.*?<!--\s*(?P=c)[\s:_-]end\s*-->",
+    re.S | re.I,
+)
 
 
 class SendError(Exception):
@@ -1112,8 +1123,11 @@ class GithubAccount:
         # It has this draft's text already: a send cut off by a backend restart after GitHub took it (opencodex#8598).
         if now_title == draft["title"] and now_body == draft["body"].replace("\r\n", "\n").strip():
             return sent
+        # Nor a review bot's own block (BOT_BLOCK): the bot writes it again after every push, so a new description drafted
+        # with a new version never went out as it was.
+        now_body = BOT_BLOCK.sub("", now_body).strip()
         now_body = re.sub(r"^(\s*[-*] )\[[xX]\]", r"\1[ ]", now_body, flags=re.M)
-        then_body = draft["previous"]["body"].replace("\r\n", "\n").strip()
+        then_body = BOT_BLOCK.sub("", draft["previous"]["body"].replace("\r\n", "\n")).strip()
         then_body = re.sub(r"^(\s*[-*] )\[[xX]\]", r"\1[ ]", then_body, flags=re.M)
         if now_title != draft["previous"]["title"] or now_body != then_body:
             raise RedraftError("Its title or description changed since the agent drafted this: Redraft, so the agent works on the text as it is now.")
