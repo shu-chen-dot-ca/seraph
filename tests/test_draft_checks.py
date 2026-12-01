@@ -6,7 +6,8 @@ exactly its diff, the project's rules read, and an AI line only where the repo's
 carries a secret, GitNexus's own files, someone else's commit,
 a co-author, or a git address other than the user's noreply one (openmed#5425, #5427). It is refused while someone
 else's PR closes the issue (repowise#5369) or another job's version of the same PR waits (openmed#5511). A claim comes
-only once the job is taken (repowise#5421); one comment per round on a thread, and none to a bot (grimmory#3112).
+only once the job is taken (repowise#5421); one comment per round on a thread, and none to a bot (grimmory#3112),
+but a command the project's rules quote may follow it (psalm#15499).
 Pictures the agent drew (matplotlib) are refused.
 
 The Agents manager is a stand-in: the real Jobs and Inbox in pytest's temporary folder (never DATA_DIR), and a VM whose
@@ -1123,6 +1124,40 @@ def test_a_mention_of_someone_who_isnt_a_bot_there_is_no_command(agents, tools, 
     result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="@maintainer please review")))
 
     assert f"{ours['id']} (pending) already speaks for this round on {PR}" in result["content"][0]["text"]
+
+
+def test_psalm_15499_a_command_the_rules_ask_for_may_follow_our_push_comment(agents, tools, follow_up, monkeypatch):
+    # Its AGENTS.md wants `bugbot review` on the PR after every push, which can only come once the push and its comment are
+    # there. It was refused as a second comment of their round four times, also on the app's own job to post it.
+    rules = "- **Bugbot:** after every push, comment `bugbot review` on the PR, wait for its findings.\n"
+    monkeypatch.setattr(work_tools, "get_contents", lambda owner, repo, path, ref=None: {"encoding": "base64", "content": base64.b64encode(rules.encode()).decode()})
+    version = agents.inbox.create("pr", "agent-1", "fix: keep the template", "Both points are in.", job=follow_up, repo="owner/proj", target=PR, update_of=PR)
+    agents.inbox.decide(version["id"], "approved")
+    agents.inbox.mark_sent(version["id"], {"kind": "pr", "update": True, "url": "https://github.com/owner/proj/pull/40", "at": "2026-11-27T11:17:00+00:00"})
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="bugbot review")))
+    assert f"{version['id']} (approved) already speaks for this round on {PR}" in result["content"][0]["text"]
+    assert "(command_rule_file)" in result["content"][0]["text"]
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="bugbot review", command_rule_file="AGENTS.md")))
+    assert result.get("is_error") is None
+
+    # Asked again while nothing of ours changed there: it finds the same.
+    asked = [each for each in agents.inbox.list() if each["kind"] == "comment"][0]
+    agents.inbox.decide(asked["id"], "approved")
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="bugbot review", command_rule_file="AGENTS.md")))
+    assert f"{asked['id']} (approved) asked bugbot already" in result["content"][0]["text"]
+
+
+def test_a_line_the_rules_dont_quote_as_code_is_no_command(agents, tools, follow_up, monkeypatch):
+    rules = "After every push, comment `bugbot review` on the PR.\n\nThanks for contributing!\n"
+    monkeypatch.setattr(work_tools, "get_contents", lambda owner, repo, path, ref=None: {"encoding": "base64", "content": base64.b64encode(rules.encode()).decode()})
+    agents.inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Renamed it.", job=follow_up, repo="owner/proj", target=PR)
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="Thanks for contributing!", command_rule_file="AGENTS.md")))
+
+    assert result["is_error"] is True
+    assert "AGENTS.md in owner/proj doesn't quote \"Thanks for contributing!\" as code" in result["content"][0]["text"]
 
 
 def test_openclaw_205130_the_users_chat_about_a_pr_makes_a_follow_up_job(agents, tools):

@@ -19,7 +19,8 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   refused in a conversation only bots wrote in (unless it resolves it), and in an organization where an earlier one had
   to go below the PR. A follow_up job's thread gets one comment of ours per round: a comment below it, or a new version with a body
   (its comment), is refused while one of ours is there or waits with nobody else writing since (threads_other_at, from
-  read_issue; grimmory#3112 got eleven). A fix_issue job takes one comment only: the claim on its issue, made
+  read_issue; grimmory#3112 got eleven). A one-line command may follow it: to a bot that wrote there, or one the
+  project's rules quote as code (command_rule_file, checked in that file). A fix_issue job takes one comment only: the claim on its issue, made
   on every one once the agent decided the issue still stands and took the job past understand (repowise#5421's claim
   was posted by its repo's Level of automation two seconds after it was drafted, and then the issue turned out fixed),
   so nobody else takes the issue meanwhile ("Claim owner/name#n" in the Inbox). A job that ends (close_issue, job_update
@@ -450,7 +451,9 @@ class WorkTools:
                 "once the PR is updated for its verdict is such a command). One comment of ours below a thread per round: refused while one is there or "
                 "waits in the Inbox with nobody else writing since, a new version's comment too, so say it all in one. "
                 "A command to a bot that wrote there, on one line ('@bot re-review'), may follow it: once all of yours is on "
-                "the PR, and once per change of yours there. "
+                "the PR, and once per change of yours there. So may a command the project's rules ask for (a review bot's "
+                "after every push, 'bugbot review'), alone on one line, with command_rule_file: the repo file that quotes it as "
+                "code, word for word. "
                 "body is the comment as it would be posted. reply_to: on a PR, the id of a comment in one of its conversations "
                 "on lines of code (read_issue's conversations), to answer in that conversation instead of below the PR: only "
                 "one a person wrote in, not only bots (or with resolve), and refused in an organization that doesn't let the app answer "
@@ -475,6 +478,7 @@ class WorkTools:
                         "resolve": {"type": "boolean"},
                         "emoji_rule": {"type": "string", "description": "Only when the project's rules require emoji in comments: that rule, word for word as the repo writes it."},
                         "emoji_rule_file": {"type": "string", "description": "The repo file emoji_rule is in, e.g. 'AGENTS.md' or 'docs/CONTRIBUTING.md'."},
+                        "command_rule_file": {"type": "string", "description": "Only for a one-line command the project's rules ask for on the PR: the repo file that quotes it as code, e.g. 'AGENTS.md'."},
                         "project": {"type": "string", "description": "One line: what the project is, e.g. 'matplotlib: a Python library that draws charts'."},
                         "problem": {"type": "string", "description": "What the issue is about: what goes wrong, for whom, when. Specific, 1 to 2 sentences."},
                         "why": {"type": "string", "description": "Why post this comment now, in 1 to 2 sentences. For a claim, that the user takes it on, and the rule that asks for it if any."},
@@ -1497,6 +1501,26 @@ class WorkTools:
         if job["kind"] == "follow_up" and reply_to is None and len(args["body"].strip().splitlines()) == 1 and words[0].startswith("@"):
             if words[0][1:].lower() in self.threads_bots.get(target.lower(), []):
                 command = words[0].lower()
+        # So does one line the project's rules quote as code, word for word, given with the repo file they are in
+        # (command_rule_file): a project's AGENTS.md wants `bugbot review` on the PR after every push, which can only come
+        # once the push and its comment are there. It was refused as a second comment of their round, the app's own job
+        # to post it too.
+        rule_file = (args.get("command_rule_file") or "").strip().removeprefix("./").strip("/")
+        if job["kind"] == "follow_up" and reply_to is None and len(args["body"].strip().splitlines()) == 1 and command is None and rule_file:
+            try:
+                data = await asyncio.to_thread(get_contents, name.split("/")[0], name.split("/")[1], rule_file)
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {rule_file} in {name}: {error}"}], "is_error": True}
+            rules = ""
+            if isinstance(data, dict) and data.get("encoding") == "base64":
+                rules = base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+            if f"`{args['body'].strip()}`" not in rules:
+                text = (
+                    f"{rule_file} in {name} doesn't quote \"{args['body'].strip()}\" as code (`like this`). Only a command the "
+                    "project's rules write out that way may follow the round's comment; anything else waits for the next round."
+                )
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
+            command = args["body"].strip().lower()
         if command is not None:
             changed = ""
             for each in self.agents.inbox.list():
@@ -1533,7 +1557,9 @@ class WorkTools:
                 text = (
                     f"{each['id']} ({each['status']}) already speaks for this round on {target}: nobody else wrote there since. "
                     "One comment per round, with all of it. When that one is a new version still waiting, draft the version "
-                    "again with everything in its comment; otherwise nothing more until someone writes there again."
+                    "again with everything in its comment; otherwise nothing more until someone writes there again. Only a "
+                    "command the project's rules ask for on the PR (a review bot's after every push), alone on one line, may "
+                    "follow it: give the repo file that quotes it (command_rule_file)."
                 )
                 return {"content": [{"type": "text", "text": text}], "is_error": True}
         draft = self.agents.inbox.create(

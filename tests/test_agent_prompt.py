@@ -39,3 +39,8 @@ def test_rustpython_10041_the_pr_shows_output_as_code_blocks_where_reviewers_ask
 def test_opencodex_8881_a_merge_is_made_when_a_maintainer_asks_for_one():
     assert "- A merge instead, when a maintainer asks for a merge of the branch it goes into rather than a rebase" in PROMPT
     assert "`when: after` with base the commit you merged" in PROMPT
+
+
+def test_psalm_15499_a_command_the_rules_ask_for_after_a_push_goes_with_its_rules_file():
+    # Its AGENTS.md wants `bugbot review` on the PR after every push; it was refused as a second comment of the push's round.
+    assert "`draft_comment` with the command alone on one line and the repo file that quotes it (`command_rule_file`)" in PROMPT
