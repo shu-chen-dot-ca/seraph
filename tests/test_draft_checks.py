@@ -7,7 +7,8 @@ carries a secret, GitNexus's own files, someone else's commit,
 a co-author, or a git address other than the user's noreply one (openmed#5425, #5427). It is refused while someone
 else's PR closes the issue (repowise#5369) or another job's version of the same PR waits (openmed#5511). A claim comes
 only once the job is taken (repowise#5421); one comment per round on a thread, and none to a bot (grimmory#3112),
-but a command the project's rules quote may follow it (psalm#15499).
+but a command the project's rules quote may follow it (psalm#15499), and a newer comment may take the place of the
+job's own that still waits (solidity#17314).
 Pictures the agent drew (matplotlib) are refused.
 
 The Agents manager is a stand-in: the real Jobs and Inbox in pytest's temporary folder (never DATA_DIR), and a VM whose
@@ -1158,6 +1159,31 @@ def test_a_line_the_rules_dont_quote_as_code_is_no_command(agents, tools, follow
 
     assert result["is_error"] is True
     assert "AGENTS.md in owner/proj doesn't quote \"Thanks for contributing!\" as code" in result["content"][0]["text"]
+
+
+def test_solidity_17314_a_comment_takes_the_place_of_its_jobs_own_that_still_waits(agents, tools, follow_up):
+    # The job's answer to the maintainer turned out incomplete while it waited in the Inbox. The complete one was refused as
+    # a second comment of the round, and the older text went out.
+    asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up)))
+    first = agents.inbox.list()[0]
+
+    result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="Renamed it, and the docs say so too.", replaces=first["id"])))
+
+    assert result.get("is_error") is None
+    assert agents.inbox.get(first["id"])["status"] == "rejected"
+    assert [each["body"] for each in agents.inbox.list() if each["status"] == "pending"] == ["Renamed it, and the docs say so too."]
+
+
+def test_only_a_comment_of_the_job_that_still_waits_can_be_replaced(agents, tools, follow_up):
+    approved = agents.inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Renamed it.", job=follow_up, repo="owner/proj", target=PR)
+    agents.inbox.decide(approved["id"], "approved")
+    theirs = agents.inbox.create("comment", "agent-2", "Comment on owner/proj#40", "Theirs.", job="job_other", repo="owner/proj", target=PR)
+
+    for old in [approved, theirs]:
+        result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, replaces=old["id"])))
+        assert result["is_error"] is True
+        assert f"{old['id']} isn't one" in result["content"][0]["text"]
+    assert agents.inbox.get(theirs["id"])["status"] == "pending"
 
 
 def test_openclaw_205130_the_users_chat_about_a_pr_makes_a_follow_up_job(agents, tools):

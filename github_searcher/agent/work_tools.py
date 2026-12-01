@@ -20,7 +20,8 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   to go below the PR. A follow_up job's thread gets one comment of ours per round: a comment below it, or a new version with a body
   (its comment), is refused while one of ours is there or waits with nobody else writing since (threads_other_at, from
   read_issue; grimmory#3112 got eleven). A one-line command may follow it: to a bot that wrote there, or one the
-  project's rules quote as code (command_rule_file, checked in that file). A fix_issue job takes one comment only: the claim on its issue, made
+  project's rules quote as code (command_rule_file, checked in that file). A newer comment may take the place of the
+  job's own that still waits for the user (replaces). A fix_issue job takes one comment only: the claim on its issue, made
   on every one once the agent decided the issue still stands and took the job past understand (repowise#5421's claim
   was posted by its repo's Level of automation two seconds after it was drafted, and then the issue turned out fixed),
   so nobody else takes the issue meanwhile ("Claim owner/name#n" in the Inbox). A job that ends (close_issue, job_update
@@ -450,6 +451,8 @@ class WorkTools:
                 "bot's sign line, a bot command or a resolved conversation the rules require; asking a rating bot for a new review "
                 "once the PR is updated for its verdict is such a command). One comment of ours below a thread per round: refused while one is there or "
                 "waits in the Inbox with nobody else writing since, a new version's comment too, so say it all in one. "
+                "replaces: the id of a comment of this job in the same place that still waits for the user: this one takes "
+                "its place, so write all of it. "
                 "A command to a bot that wrote there, on one line ('@bot re-review'), may follow it: once all of yours is on "
                 "the PR, and once per change of yours there. So may a command the project's rules ask for (a review bot's "
                 "after every push, 'bugbot review'), alone on one line, with command_rule_file: the repo file that quotes it as "
@@ -479,6 +482,7 @@ class WorkTools:
                         "emoji_rule": {"type": "string", "description": "Only when the project's rules require emoji in comments: that rule, word for word as the repo writes it."},
                         "emoji_rule_file": {"type": "string", "description": "The repo file emoji_rule is in, e.g. 'AGENTS.md' or 'docs/CONTRIBUTING.md'."},
                         "command_rule_file": {"type": "string", "description": "Only for a one-line command the project's rules ask for on the PR: the repo file that quotes it as code, e.g. 'AGENTS.md'."},
+                        "replaces": {"type": "string", "description": "A comment draft of this job in the same place that still waits for the user (draft_...): this one takes its place."},
                         "project": {"type": "string", "description": "One line: what the project is, e.g. 'matplotlib: a Python library that draws charts'."},
                         "problem": {"type": "string", "description": "What the issue is about: what goes wrong, for whom, when. Specific, 1 to 2 sentences."},
                         "why": {"type": "string", "description": "Why post this comment now, in 1 to 2 sentences. For a claim, that the user takes it on, and the rule that asks for it if any."},
@@ -1491,6 +1495,18 @@ class WorkTools:
             title = f"Reply in a conversation on {target}"
             if resolve is not None:
                 title = f"Reply and resolve a conversation on {target}"
+        # A comment of the job's own that still waits for the user is taken over by this one (replaces), with all of it: the
+        # round keeps one comment. A reply its job found incomplete was refused as a second one, and its older text went out.
+        replaces = (args.get("replaces") or "").strip() or None
+        if replaces is not None:
+            try:
+                old = self.agents.inbox.get(replaces)
+            except KeyError:
+                old = None
+            mine = old is not None and old["job"] == job["id"] and old["kind"] == "comment" and old["status"] == "pending"
+            if not mine or (old["target"] or "").lower() != target.lower() or old.get("reply_to") != reply_to:
+                text = f"replaces is a comment of {job['id']} on {target} (in the same place) that still waits for the user: {replaces} isn't one."
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
         # A command to a bot that wrote there, one line ("@bot re-review": asking a rating bot for a new review once the PR
         # is updated for its verdict), answers nobody: the merge needs it, so it may follow our comment of the round (it
         # was refused after a push's comment, and the same job came back three times). Only once ours is all on the PR,
@@ -1533,7 +1549,7 @@ class WorkTools:
                     changed = max(changed, each["sent"]["at"])
             for each in self.agents.inbox.list():
                 asked = each["kind"] == "comment" and each.get("reply_to") is None and (each["target"] or "").lower() == target.lower()
-                if asked and each["body"].lower().startswith(command) and each["status"] in ["pending", "approved"] and each["created_at"] > changed:
+                if asked and each["id"] != replaces and each["body"].lower().startswith(command) and each["status"] in ["pending", "approved"] and each["created_at"] > changed:
                     text = (
                         f"{each['id']} ({each['status']}) asked {words[0]} already, and nothing of ours changed on {target} since: "
                         "asked again, it gives the same verdict, and the maintainers see every one. Nothing more to ask now."
@@ -1547,7 +1563,7 @@ class WorkTools:
         if job["kind"] == "follow_up" and reply_to is None and command is None:
             ours = self.agents.inbox.list()
         for each in ours:
-            if each["status"] not in ["pending", "approved"]:
+            if each["status"] not in ["pending", "approved"] or each["id"] == replaces:
                 continue
             if since is not None and datetime.fromisoformat(each["created_at"]) <= datetime.fromisoformat(since):
                 continue
@@ -1557,9 +1573,10 @@ class WorkTools:
                 text = (
                     f"{each['id']} ({each['status']}) already speaks for this round on {target}: nobody else wrote there since. "
                     "One comment per round, with all of it. When that one is a new version still waiting, draft the version "
-                    "again with everything in its comment; otherwise nothing more until someone writes there again. Only a "
-                    "command the project's rules ask for on the PR (a review bot's after every push), alone on one line, may "
-                    "follow it: give the repo file that quotes it (command_rule_file)."
+                    "again with everything in its comment; when it is a comment of this job still waiting for the user, draft "
+                    f"yours with all of it and replaces: {each['id']}, and it takes its place; otherwise nothing more until "
+                    "someone writes there again. Only a command the project's rules ask for on the PR (a review bot's after "
+                    "every push), alone on one line, may follow it: give the repo file that quotes it (command_rule_file)."
                 )
                 return {"content": [{"type": "text", "text": text}], "is_error": True}
         draft = self.agents.inbox.create(
@@ -1567,6 +1584,11 @@ class WorkTools:
             wait_for_assignment=(args.get("wait_for_assignment") is True) if job["kind"] == "fix_issue" else None,
             reply_to=reply_to, resolve=resolve,
         )
+        if replaces is not None:
+            try:
+                self.agents.inbox.decide(replaces, "rejected", f"Replaced by {draft['id']}, a newer comment on {target}.")
+            except (KeyError, ValueError):
+                pass  # Decided or sent in the meantime.
         # A claim holds nothing up: the user approves it, and nobody waits for the maintainers' answer. The job goes on to its
         # PR, which can only be sent once the claim is decided, and with wait_for_assignment once the user is assigned
         # (github_account.py).

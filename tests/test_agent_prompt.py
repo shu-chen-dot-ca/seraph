@@ -44,3 +44,8 @@ def test_opencodex_8881_a_merge_is_made_when_a_maintainer_asks_for_one():
 def test_psalm_15499_a_command_the_rules_ask_for_after_a_push_goes_with_its_rules_file():
     # Its AGENTS.md wants `bugbot review` on the PR after every push; it was refused as a second comment of the push's round.
     assert "`draft_comment` with the command alone on one line and the repo file that quotes it (`command_rule_file`)" in PROMPT
+
+
+def test_solidity_17314_a_comment_still_waiting_is_made_complete_in_its_place():
+    # The job's answer turned out incomplete while it waited in the Inbox; the complete one was refused, and the old text went.
+    assert "draft it again with all of it and `replaces` (its id): the new one takes its place" in PROMPT
