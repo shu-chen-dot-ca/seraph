@@ -8,7 +8,8 @@ project is set up and built. Only an agent whose record's role is "reviewer" get
   for the PR's text (only a disclose repo's PRs say AI helped), what the user asked the author about that PR, issue or
   job in their own words (their chat with the author and the job's instructions: they win over the general rules), and,
   while it holds the VM, the diff in ~/review-<draft id>.diff, with how to check the author's folder still has the
-  draft's code. A big diff comes in parts (part), the draft's text first;
+  draft's code (read before the VM, it says to read it again there). A big diff comes in parts (part), the draft's text
+  first;
 - review_done: pass (the draft goes to the user's Inbox) or changes (back to its author, with the notes),
   through Agents.review_finished.
 
@@ -216,6 +217,9 @@ class ReviewTools:
                     )
             except Exception as error:
                 text += f"\n\nThe diff couldn't be put in the VM: {error}"
+        else:
+            # Read before the VM, as it should be, and never again there: the file to check the author's folder with was missing.
+            text += f"\n\nOnce you hold a desktop, review_read again: the whole diff goes in ~/review-{draft['id']}.diff there."
 
         content = [{"type": "text", "text": text}]
         for item in draft["evidence"]:

@@ -2,7 +2,8 @@
 
 A big draft comes in parts, its text first (vimeo/psalm#15023's 78,000 characters were more than one tool answer may
 be), and the user's own words on the draft's PR or job come with it (openclaw/openclaw#205130 was sent back for doing what
-the user asked in chat). The Inbox and the jobs are kept in pytest's temporary folder, never in DATA_DIR; no VM is held,
+the user asked in chat). Read before the VM, it says to read it again there, where the diff goes in a file
+(vimeo/psalm#15023). The Inbox and the jobs are kept in pytest's temporary folder, never in DATA_DIR; no VM is held,
 so nothing runs in one."""
 
 import asyncio
@@ -87,3 +88,13 @@ def test_openclaw_205130_the_reviewer_sees_what_the_user_asked_in_chat(agents, r
     report = json.loads(answer["content"][0]["text"].split("\n\nThe diff:\n")[0])
 
     assert [each["text"] for each in report["user_asked"]] == ["Keep the PR's title.", asked]
+
+
+def test_psalm_15023_a_draft_read_before_the_vm_says_to_read_it_again_there(agents, reviewer):
+    # Its reviewer read the draft before it held a desktop, as it should, and never again: the diff file it would check the
+    # author's folder with was never put in place.
+    draft_id, _ = draft_for_review(agents, "diff --git a/a.py b/a.py\n+fixed\n")
+
+    text = asyncio.run(reviewer.review_read({"draft_id": draft_id}))["content"][0]["text"]
+
+    assert text.endswith(f"Once you hold a desktop, review_read again: the whole diff goes in ~/review-{draft_id}.diff there.")
