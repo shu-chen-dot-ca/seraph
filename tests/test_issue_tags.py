@@ -942,6 +942,28 @@ def test_mcp_memory_service_1910_willing_part_of_a_long_template_is_kept(tags, g
     assert "From the rest of the template:\n### Are you willing to submit a PR?\n- [x] Yes, the fix and its test are below" in prompts[0]
 
 
+def test_openclaw_210939_a_long_body_keeps_its_end(tags, github, answer, prompts):
+    # Its author's report ended with the fix they meant to send themselves, past where the cut stopped: the issue went to
+    # our agent as free, and the agent found "PR to follow." at once.
+    github["i7"]["body"] = "### Summary\n" + "word " * 500 + "\n### Proposed fix\nRead the suppressions first. PR to follow."
+    answer["status"] = "assigned"
+
+    asyncio.run(tags.tag_batch("owner/repo", [7]))
+
+    assert len(github["i7"]["body"]) > BODY_CHARS
+    assert "Its end:\n" in prompts[0]
+    assert "### Proposed fix\nRead the suppressions first. PR to follow." in prompts[0]
+    assert tags.all()["owner/repo#7"]["merge"] == "claimed"
+
+
+def test_a_body_just_over_the_cut_shows_its_rest_once(tags, github, prompts):
+    github["i7"]["body"] = "a" * BODY_CHARS + "b" * 10
+
+    asyncio.run(tags.tag_batch("owner/repo", [7]))
+
+    assert "a" * BODY_CHARS + " […cut]\n\nIts end:\n" + "b" * 10 in prompts[0]
+
+
 def test_template_hints_are_left_out(tags, github, prompts):
     github["i7"]["body"] = "<!-- Describe the bug here.\nBe as clear as you can. -->\nRunning it on an empty file crashes."
 

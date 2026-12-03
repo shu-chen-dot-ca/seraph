@@ -95,7 +95,8 @@ looked like a claim with no pull request at all. Each pull request shows its tit
 name its number in their text (search.py NAMED_LIMIT, GitHub's best matches) show the start of their description too
 (PULL_BODY_CHARS): most name the number for something else, and Claude counts one only when it is about this issue.
 Claude is told today's date, so it can tell a fresh issue from an old one. Bodies are cut to BODY_CHARS, but the
-template's part about the author fixing it themselves (WILLING finds it) is always kept. updated_at is the issue's last change on GitHub when it
+template's part about the author fixing it themselves (WILLING finds it) is always kept, and so is the body's end
+(BODY_END_CHARS), where an author often says they send the fix themselves. updated_at is the issue's last change on GitHub when it
 was tagged: when that changes, the backend tags it again, and a free one every hour anyway (backend/issues_api.py).
 The checks are kept once given: they and the kind stay from one read to the next while the issue hasn't changed on
 GitHub (Claude is told, and the old ones are kept even if it answers otherwise), so the background's reads don't flip
@@ -258,6 +259,9 @@ CHARS_PER_RUN = 50_000
 # Batches tagged at the same time.
 AT_ONCE = 3
 BODY_CHARS = 2000
+# The end of a body longer than BODY_CHARS, shown too: the author's last words are often what they do next ("Proposed
+# fix: ... PR to follow.").
+BODY_END_CHARS = 500
 COMMENT_CHARS = 1000
 BOT_CHARS = 200
 PULL_COMMENT_CHARS = 400
@@ -668,6 +672,9 @@ class IssueTags:
                 for index, line in enumerate(lines):
                     if WILLING.search(line):
                         text += "\n\nFrom the rest of the template:\n" + "\n".join(lines[index:index + 4])
+                # And its end, where the author said they send the fix themselves ("PR to follow."): someone is on it. It was
+                # cut off, and the issue went to our agent as free.
+                text += "\n\nIts end:\n" + body[max(BODY_CHARS, len(body) - BODY_END_CHARS):]
 
             # Every comment up to 30; past that the first 5 and the last 30, and how many were left out between them.
             latest = issue["latest"]["nodes"]
