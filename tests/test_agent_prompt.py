@@ -46,6 +46,13 @@ def test_psalm_15499_a_command_the_rules_ask_for_after_a_push_goes_with_its_rule
     assert "`draft_comment` with the command alone on one line and the repo file that quotes it (`command_rule_file`)" in PROMPT
 
 
+def test_openclaw_210965_a_fix_leaves_out_what_the_maintainers_would_have_to_decide():
+    # Ours also capped how many old sessions a reset closes at once and changed what it deletes: its review bot held it
+    # for the open owner decision, and a maintainer merged their own smaller fix the same day.
+    assert "No change in behavior beyond what removes the reported problem either, such as a new limit or default" in PROMPT
+    assert "So is a change in behavior beyond what removes the reported problem (a new limit or default" in PROMPT
+
+
 def test_solidity_17314_a_comment_still_waiting_is_made_complete_in_its_place():
     # The job's answer turned out incomplete while it waited in the Inbox; the complete one was refused, and the old text went.
     assert "draft it again with all of it and `replaces` (its id): the new one takes its place" in PROMPT
