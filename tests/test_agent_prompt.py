@@ -58,6 +58,12 @@ def test_solidity_17314_a_comment_still_waiting_is_made_complete_in_its_place():
     assert "draft it again with all of it and `replaces` (its id): the new one takes its place" in PROMPT
 
 
+def test_psalm_15607_a_bot_command_goes_in_a_comment_of_its_own():
+    # Its AGENTS.md wants `bugbot review` after every push. At the end of our push's comment the bot never saw it, while the
+    # same command alone in a comment worked on other PRs there.
+    assert "Never put it at the end of the push's comment or any other: a bot often misses a command there" in PROMPT
+
+
 def test_psalm_15607_an_account_of_the_projects_own_is_not_asked_for_a_new_review():
     # Its rating reviewer is a collaborator's account that reviews each PR once and takes no command: the rule that such a
     # job is done only once the request is on the PR left two jobs unsettled.
