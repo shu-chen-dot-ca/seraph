@@ -56,3 +56,16 @@ def test_openclaw_210965_a_fix_leaves_out_what_the_maintainers_would_have_to_dec
 def test_solidity_17314_a_comment_still_waiting_is_made_complete_in_its_place():
     # The job's answer turned out incomplete while it waited in the Inbox; the complete one was refused, and the old text went.
     assert "draft it again with all of it and `replaces` (its id): the new one takes its place" in PROMPT
+
+
+def test_psalm_15607_an_account_of_the_projects_own_is_not_asked_for_a_new_review():
+    # Its rating reviewer is a collaborator's account that reviews each PR once and takes no command: the rule that such a
+    # job is done only once the request is on the PR left two jobs unsettled.
+    assert "or there is no way for us to ask: neither its comments nor the project's rules give a command the PR's author may use" in PROMPT
+    assert "it is an account of the project's own with a maintainer's role" in PROMPT
+
+
+def test_pr_agent_5257_a_bot_that_takes_commands_only_from_members_is_not_asked():
+    # Its workflow runs the review bot's commands only for members with write access: a /review of ours would do nothing.
+    assert "its workflow takes commands only from the project's own people or those with write access" in PROMPT
+    assert "say why in the job's notes, and its new review waits on the maintainers, like theirs (no problem to report)" in PROMPT
