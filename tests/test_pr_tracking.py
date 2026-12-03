@@ -4,9 +4,12 @@ waits (Waiting approval, with GitHub's status), and what needs_reply() gives its
 
 GitHub is a fake that answers with our PR acme/tool#42 as PR_STATUS_QUERY gives it; the Inbox holds the draft whose
 Approve sent it. The tests named after a PR rebuild what went wrong there (opencodex#8556, openmed#5516, reticle#2221,
-kibi#666, openchoreo#5419, tabularis#1542, xerj#3062). The file is kept in pytest's temporary folder, never in DATA_DIR."""
+kibi#666, openchoreo#5419, tabularis#1542, xerj#3062), or check the words Claude judges our PRs by (backend/github_api.py
+judge_prs: psalm#15607, pr-agent#5257). The file is kept in pytest's temporary folder, never in DATA_DIR."""
 
 import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -30,6 +33,8 @@ COVERALLS_COMMENT = {"createdAt": "2026-11-11T09:00:00Z", "authorAssociation": "
 # Claude's judgment of the PR (backend/github_api.py judge_prs), made after all of the above, on the newest commit.
 NOTHING_NEEDED = {"key": "k", "needs": False, "reasons": [], "detail": "", "judged_at": "2026-11-11T12:00:00Z", "head": "c0ffee1", "failed_checks": []}
 FAILED_TESTS = {"state": "FAILURE", "contexts": {"nodes": [{"__typename": "CheckRun", "name": "tests (3.12)", "status": "COMPLETED", "conclusion": "FAILURE"}]}}
+# The words of that judgment, its string's pieces joined: backend/ isn't imported here, as it reads DATA_DIR when it loads.
+JUDGE_PROMPT = re.sub(r'"\n\s*"', "", (Path(__file__).resolve().parent.parent / "backend" / "github_api.py").read_text())
 
 
 @pytest.fixture
@@ -743,3 +748,18 @@ def test_goose_13722_an_issues_status_on_its_project_boards_is_read(monkeypatch)
     monkeypatch.setattr(search.BALANCER, "request", request)
 
     assert search.get_project_status("owner", "repo", 7) == [{"project": "Issues", "status": "Accepted / design"}, {"project": "Roadmap", "status": None}]
+
+
+def test_psalm_15607_an_account_of_the_projects_own_is_never_asked_for_a_new_review():
+    # Its rating reviewer is a collaborator's account that reviews each PR once, at night, and takes no command. The judgment
+    # still told our agent to ask it for a new review the project's way, twice, and both jobs ended with nothing to send.
+    assert "Never a reviewer with a maintainer's role ([OWNER], [MEMBER] or [COLLABORATOR]) and no (bot) mark, which is the project's own account" in JUDGE_PROMPT
+    assert "a new review from those waits on the maintainers, like their own, and is no action by itself" in JUDGE_PROMPT
+
+
+def test_pr_agent_5257_a_bot_that_takes_no_command_from_us_is_never_asked_for_a_new_review():
+    # Its workflow takes the review bot's commands only from members with write access. The judgment named a /review
+    # comment that nothing on the PR showed, and the bot would never have answered it.
+    assert "nor a bot our agents' jobs found takes no command from the PR's author" in JUDGE_PROMPT
+    assert "or one only the project's own people or those with write access may use" in JUDGE_PROMPT
+    assert "Name a command in detail only as the thread or our agents' jobs show it, else say the project's way." in JUDGE_PROMPT
