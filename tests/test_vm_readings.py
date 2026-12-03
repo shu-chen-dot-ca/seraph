@@ -529,6 +529,18 @@ def test_incus_image_list_is_read(images, monkeypatch):
     assert images.version == 1
 
 
+def test_the_images_load_on_a_computer_without_incus(images, monkeypatch):
+    # A check run of the app in a VM that has no Incus (SERAPH_CHECK): the first read raised, and the backend didn't start.
+    def no_incus(command, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "incus")
+
+    monkeypatch.setattr(subprocess, "run", no_incus)
+
+    images.refresh()
+
+    assert images.names() == []
+
+
 def test_image_names_are_the_same_whatever_their_capitals(images, tmp_path):
     images.images = [{"name": "Ubuntu-1", "aliases": ["Ubuntu-1"], "fingerprint": "a" * 64, "size_gb": 1.0, "created_at": ""}]
     (tmp_path / "images" / "definitions" / "never-built").mkdir(parents=True)

@@ -146,7 +146,12 @@ class Images:
 
     def refresh(self) -> None:
         """Read the named images from Incus."""
-        result = subprocess.run(["incus", "image", "list", "--format", "json"], capture_output=True, stdin=subprocess.DEVNULL, text=True)
+        # A computer without Incus (a check run of the app in a VM, SERAPH_CHECK) has no images: the app starts anyway,
+        # like while Incus doesn't answer (sandbox/vms.py). Its first look raising stopped the backend from starting.
+        try:
+            result = subprocess.run(["incus", "image", "list", "--format", "json"], capture_output=True, stdin=subprocess.DEVNULL, text=True)
+        except OSError:
+            return
         if result.returncode != 0:
             return
         images = []
