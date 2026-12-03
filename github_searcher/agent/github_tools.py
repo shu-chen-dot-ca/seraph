@@ -84,15 +84,29 @@ class GithubTools:
             batch = names[start:start + step]
             results += await asyncio.gather(*[self.repo_signals.refresh(name) for name in batch], return_exceptions=True)
 
+        # When GitHub fails now (a 502 three times in twenty minutes on a big repo), the numbers kept from the last read,
+        # with when that was: their AI policy is the one draft_pr goes by, which the agent had to guess before. By name in
+        # lower case.
+        kept = {}
+        if any(isinstance(data, Exception) for data in results):
+            kept = {known.lower(): each for known, each in self.repo_signals.all().items()}
         for name, data in zip(names, results):
+            error = None
             if isinstance(data, httpx.HTTPStatusError):
-                report[name] = f"GitHub error: {data.response.text}"
+                error = f"GitHub error: {data.response.text}"
+            elif isinstance(data, Exception):
+                error = f"Could not check activity: {data}"
+            if error is not None and name.lower() not in kept:
+                report[name] = error
                 continue
-            if isinstance(data, Exception):
-                report[name] = f"Could not check activity: {data}"
-                continue
+            if error is not None:
+                data = kept[name.lower()]
+                data["note"] = (
+                    f"Not read now ({error}): these are the numbers from the last read, at {data.get('fetched_at')}. Its AI "
+                    "policy here is the one the app goes by."
+                )
             # basis is only for knowing when to ask Claude about the policy again.
-            data["ai_policy"].pop("basis", None)
+            (data.get("ai_policy") or {}).pop("basis", None)
             report[name] = data
 
         checked = [name for name in names if isinstance(report.get(name), dict)]
