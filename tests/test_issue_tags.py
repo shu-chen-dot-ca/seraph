@@ -117,7 +117,7 @@ def tags(tmp_path, monkeypatch, github, answer, signals, prompts):
     monkeypatch.setattr(issue_tags, "DATA_DIR", tmp_path)
     monkeypatch.setattr(issue_tags, "get_issues_for_tags", lambda owner, repo, numbers, login: copy.deepcopy(github))
 
-    async def fake_judge(prompt, schema, effort):
+    async def fake_judge(prompt, schema, effort, what):
         prompts.append(prompt)
         return {"issues": [copy.deepcopy(answer)]}
 
@@ -340,11 +340,8 @@ def test_triage_labels(label, waits):
     "repo, why",
     [
         ({"ai_policy": {"tag": "no_ai"}}, "the project doesn't accept AI-made contributions"),
-        ({"newcomers": {"tag": "turned_away"}}, "most newcomers' first pull requests are closed or left waiting"),
-        ({"newcomers": {"tag": "left_waiting"}}, "most newcomers' first pull requests are closed or left waiting"),
-        ({"outside_merged_90d": 0, "outside_closed_90d": MIN_SAMPLE}, "none of the outside pull requests that ended"),
         # mastra#28528 and DeepSeek-Reasonix#14665: pull requests disabled for outside contributors.
-        ({"newcomer_verdict": {"verdict": "closed"}}, "the project isn't open to outside contributors' pull requests"),
+        ({"newcomer_verdict": {"verdict": "closed"}}, "the project's own rules say it doesn't take outside contributors' pull requests"),
     ],
 )
 def test_repo_that_doesnt_merge_outsiders_is_no_outside_prs(tags, answer, signals, repo, why):
@@ -358,9 +355,13 @@ def test_repo_that_doesnt_merge_outsiders_is_no_outside_prs(tags, answer, signal
     assert f"Merge: No outside PRs, {why}" in tag["reason"]
 
 
+# Since 11-24 only written rules count against outside pull requests: the numbers alone never do, however bad.
 @pytest.mark.parametrize(
     "repo",
     [
+        {"newcomers": {"tag": "turned_away"}},
+        {"newcomers": {"tag": "left_waiting"}},
+        {"outside_merged_90d": 0, "outside_closed_90d": MIN_SAMPLE},
         {"outside_merged_90d": 0, "outside_closed_90d": MIN_SAMPLE - 1},
         {"newcomer_verdict": None},
         {"newcomers": {"tag": "few"}},
@@ -760,7 +761,7 @@ def test_long_name_is_cut(tags, answer):
 
 
 def test_only_the_issues_asked_about_are_kept(tags, monkeypatch, answer):
-    async def fake_judge(prompt, schema, effort):
+    async def fake_judge(prompt, schema, effort, what):
         return {"issues": [answer, dict(answer, number=8)]}
 
     monkeypatch.setattr(issue_tags, "judge", fake_judge)
