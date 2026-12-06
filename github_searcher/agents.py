@@ -191,7 +191,7 @@ from dotenv import load_dotenv
 
 from github_searcher import search, secret_vault
 from github_searcher.agent.agent import AGENT_HOME, Agent
-from github_searcher.agent.work_tools import WorkTools
+from github_searcher.agent.work_tools import MOVED_ADVICE, WorkTools
 from github_searcher.claude_models import BIG_REPO_MODEL, BIG_REPO_STARS, MODELS
 from sandbox.agent import long_runs
 from sandbox.agent.tools import ComputerTools
@@ -1965,6 +1965,13 @@ class Agents:
                 notes = []
                 desktop = None
             text = f"Desktop {desktop} of {vm_name} is yours now. Your open jobs for it: {titles}. Do them all, then release_vm."
+            # Not the one it asked for (taken, or the VM lacked it): its folders are in that one's home.
+            asked = self.queue.moved.pop(agent_id, None)
+            if asked is not None and asked != desktop:
+                home = f"/home/desktop{asked}"
+                if asked == 1:
+                    home = "$(getent passwd 1000 | cut -d: -f6)"
+                text += "\n" + MOVED_ADVICE.format(asked=asked, home=home)
             # Commits are made as the user, the way they go out (github_account.py): draft_pr refuses any other address.
             account = self.your_repositories.github_account.load()
             if account is not None:
@@ -2273,14 +2280,14 @@ class Agents:
                         await asyncio.to_thread(self.queue.fill, vm_record.name)
                     except VMsError:
                         continue
-                    # Then a desktop the VM lacks is added for the first one waiting for it (taken back from it) or for
-                    # any desktop, up to the VM's max desktops.
-                    add = False
+                    # Then a desktop is added for the first one waiting, up to the VM's max desktops: the one it asked for
+                    # when the VM lacks it (taken back from it: its home is there), else the lowest number free. Whoever
+                    # still waits has no desktop free (fill gave those out), and takes any (sandbox/vm_queue.py).
+                    add = len(vm_record.queue) > 0
                     number = None
-                    for agent_id in list(vm_record.queue):
-                        wanted = vm_record.wants.get(agent_id)
-                        if not add and (wanted is None or wanted not in vm_record.desktops):
-                            add = True
+                    if add:
+                        wanted = vm_record.wants.get(vm_record.queue[0])
+                        if wanted is not None and wanted not in vm_record.desktops:
                             number = wanted
                     if not add or len(vm_record.desktops) >= vm_record.max_desktops:
                         continue
