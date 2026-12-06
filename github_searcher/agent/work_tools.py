@@ -218,6 +218,15 @@ READ_SECONDS = 60 * 60
 # on the files it touches: what agents run, as the project's CI runs the whole suite on the PR), or full, the project's
 # official checks (what its rules ask to run before a PR, e.g. the whole suite and its lint script), when the user asks.
 TEST_SCOPES = ["full", "focused"]
+# What an agent hears when it got another desktop than the one it asked for (VMQueue.moved, sandbox/vm_queue.py): its
+# folders are in that desktop's home ({home}), and a copy is quicker than setting the project up again.
+MOVED_ADVICE = (
+    "You asked for desktop {asked}, but it was taken (or the VM lacked it), so you got this one instead of waiting. Your "
+    "folders there stay in its home ({home}). Copy what your jobs need into your own home instead of setting it up "
+    "again: the project's folder, and a toolchain or environment it uses from that home, e.g. `sudo cp -a "
+    "{home}/<folder> ~/ && sudo chown -R $(id -un): ~/<folder>`. It is the folder as it is now, maybe with another "
+    "agent's work in it: check `git status` and switch to your own branch before you go on."
+)
 # The evidence each test run adds, the same for its before and after, so the Inbox pairs them.
 TESTS_TOPICS = {"full": "full test suite", "focused": "tests that cover the change"}
 TESTS_CONTEXTS = {
@@ -953,9 +962,11 @@ class WorkTools:
                 "Join your target VM's queue to work in it, on one of its desktops: each has its own screen, mouse, keyboard and "
                 "home folder, and agents on different desktops work at the same time. Either a desktop is yours at once, or you "
                 "get your place in the VM's line: then end your turn, and you get a message when it is yours (even while the VM is "
-                "off, you keep your place). desktop: the one to work on, e.g. where your project is already set up (the notes "
-                "say which desktop); leave it out to get any desktop, the first one free. With none free, one is added for you, up "
-                "to the VM's max desktops; a desktop shut down while nobody used it (its home stays) comes back when you ask for it.",
+                "off, you keep your place). desktop: the one you would rather work on, e.g. where your project is already set up "
+                "(the notes say which desktop); leave it out to get any desktop, the first one free. When that one is taken and "
+                "another is free, you get the free one at once and copy your folders over from the other desktop's home (the "
+                "answer says how): that is quicker than waiting. With none free, one is added for you, up to the VM's max "
+                "desktops; a desktop shut down while nobody used it (its home stays) comes back when you ask for it.",
                 {"type": "object", "properties": {"desktop": {"type": "integer"}}, "required": []},
             )(self.queue_for_vm),
             tool(
@@ -4196,13 +4207,18 @@ class WorkTools:
         # is still there, with the project). One is added first, up to the VM's max desktops, so it gets it right away.
         # Not while others wait (the app adds one for them in their order, Agents.watch_room), or the VM is full, busy or
         # at its max: then it waits in line, and the app adds the desktop once it can.
+        # The one added: the one it asked for when the VM lacks it, else the lowest number free (it copies its folders
+        # over from the one it asked for, held by someone else: VMQueue.moved).
         free = [number for number, line in vm_record.desktops.items() if line["holder"] is None]
-        lacking = wanted not in vm_record.desktops if wanted is not None else not free
+        number = None
+        if wanted is not None and wanted not in vm_record.desktops:
+            number = wanted
+        lacking = not free or number is not None
         add = lacking and not vm_record.queue and queued_vm is None
         add = add and vm_name not in self.agents.queue.full and not vm_record.graceful_shutdown and not vm_record.suspended
         if add and len(vm_record.desktops) < vm_record.max_desktops:
             try:
-                await asyncio.to_thread(vm_record.add_desktop, self.agents.queue.lock, wanted)
+                await asyncio.to_thread(vm_record.add_desktop, self.agents.queue.lock, number)
             except VMsError:
                 pass
         try:
@@ -4222,7 +4238,7 @@ class WorkTools:
             except ValueError:
                 pass
         if place > 0:
-            which = f"desktop {desktop}" if desktop is not None else "the first desktop that frees up"
+            which = f"desktop {desktop}, or another as soon as one is free" if desktop is not None else "the first desktop that frees up"
             text = moved + f"You are number {place} in {vm_name}'s queue, for {which}. End your turn; you'll get a message when it's yours."
             if vm_name in self.agents.queue.full:
                 text += f" {vm_name} is full right now ({self.agents.queue.full.get(vm_name)}): nobody new gets a desktop until there is room."
@@ -4232,6 +4248,13 @@ class WorkTools:
         jobs = [job for job in self.agents.jobs.for_agent(self.agent_id) if job["status"] in OPEN_STATUSES and job["vm"] == vm_name]
         titles = ", ".join(f"{job['id']} ({job['title']})" for job in jobs) or "none"
         text = moved + f"Desktop {desktop} of {vm_name} is yours now. Your open jobs for it: {titles}. Do them all, then release_vm."
+        # Not the one it asked for (taken, or the VM lacked it): its folders are in that one's home.
+        asked = self.agents.queue.moved.pop(self.agent_id, None)
+        if asked is not None and asked != desktop:
+            home = f"/home/desktop{asked}"
+            if asked == 1:
+                home = "$(getent passwd 1000 | cut -d: -f6)"
+            text += "\n" + MOVED_ADVICE.format(asked=asked, home=home)
         if vm_record.status != "running":
             text += f" {vm_name} is {vm_record.status}: start it with vm_start."
         # Commits are made as the user, the way they go out (github_account.py), as Agents.on_grant says when the VM comes
