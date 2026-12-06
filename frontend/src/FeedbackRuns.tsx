@@ -2,7 +2,7 @@
 Feedback → Runs: Fix all's runs, newest first (github_searcher/problem_fixes.py). Each: when, how it went (fixed,
 released, or why not), the commits pushed, the items it closed with no change needed, the ones it left open and the ones
 it closed after too many tries, each with why, and the next steps those point to, each with the items behind it. A run
-going on links to Seraph's VM, where its terminal shows what Claude Code does.
+going on links to the VM it works in, where its terminal on its desktop shows what Claude Code does.
 
 Only reads: FeedbackDialog.tsx asks for the runs and passes them in.
 */
@@ -26,9 +26,11 @@ export type Run = {
   error: string;
   output: string;
   cost_usd: number | null;
+  vm?: string; // where it works, once it has a desktop (not on runs from before)
+  desktop?: number;
 };
 
-export default function FeedbackRuns(props: { runs: Run[]; vm: string }) {
+export default function FeedbackRuns(props: { runs: Run[] }) {
   if (props.runs.length === 0) {
     return <div className="p-3 text-muted-foreground">No runs.</div>;
   }
@@ -40,10 +42,15 @@ export default function FeedbackRuns(props: { runs: Run[]; vm: string }) {
             <span>{timeAgo(run.started_at)}</span>
             {run.state === "running" && (
               <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" /> Running, {run.problems.length} items, in
-                <a href={`#/vms/${encodeURIComponent(props.vm)}`} className="text-primary hover:underline">
-                  {props.vm}
-                </a>
+                <Loader2 className="size-3.5 animate-spin" /> Running, {run.problems.length} items
+                {run.vm !== undefined && (
+                  <>
+                    , in
+                    <a href={`#/vms/${encodeURIComponent(run.vm)}`} className="text-primary hover:underline">
+                      {run.vm} · Desktop {run.desktop}
+                    </a>
+                  </>
+                )}
               </span>
             )}
             {run.state === "done" && (
