@@ -143,9 +143,6 @@ MIN_FREE_RAM_GB = 8
 MIN_FREE_DISK_PERCENT = 15
 INCUS_DIR = "/var/lib/incus"
 NAME_PATTERN = r"[a-z][a-z0-9-]{0,30}"
-# Seraph's own VM, where Fix all on the Feedback page fixes the app (github_searcher/problem_fixes.py makes it the first
-# time). Agents never get it (agents.py set_target_vm), and it can't be renamed or deleted (backend/vms_api.py).
-FIX_VM = "seraph"
 SCAN_SECONDS = 10
 SAMPLES_KEPT = 60
 # Disk use is read inside the VM (df), so not every second.
@@ -744,13 +741,8 @@ class VMRecord:
         They go in VM_ENV_FILE, which login shells read (the browser terminals, the agent).
         Terminals opened on the desktop are not login shells and only read ~/.bashrc,
         so ~/.bashrc gets a line that reads the file too (once), on every desktop.
-
-        Seraph's own VM (FIX_VM) gets only its own: the ones for all VMs are for the agents' projects (their keys and
-        logins), and its Claude Code may read anything in it.
         """
         env = dict(self.global_env)
-        if self.name == FIX_VM:
-            env = {}
         for key, value in self.env.items():
             if value or key not in env:
                 env[key] = value
