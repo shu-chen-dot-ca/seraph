@@ -124,16 +124,42 @@ def test_only_the_holder_can_release(queue):
         queue.release("vm1", "agent_b")
 
 
-def test_agent_waits_for_the_desktop_it_asked_for(vms, queue):
-    # Its project is set up in desktop 2's home folder, so a free desktop 1 is no use to it.
+def test_agent_takes_a_free_desktop_when_the_one_it_asked_for_is_taken(vms, queue):
+    # Its project is set up in desktop 2's home folder, but waiting for desktop 2 behind another agent's test run took
+    # hours while desktop 1 sat free (12-02): it takes desktop 1 and copies its folders over (moved says from where).
     record = vms.get("vm1")
     record.desktops = {1: {"holder": None}, 2: {"holder": "agent_a"}}
 
     place = queue.join("vm1", "agent_b", desktop=2)
 
-    assert place == 1
-    assert record.desktops[1]["holder"] is None
-    assert record.desktop_of("agent_b") == 2
+    assert place == 0
+    assert record.desktops[1]["holder"] == "agent_b"
+    assert queue.moved == {"agent_b": 2}
+
+
+def test_agent_gets_the_desktop_it_asked_for_when_it_is_free(vms, queue):
+    record = vms.get("vm1")
+    record.desktops = {1: {"holder": None}, 2: {"holder": None}}
+
+    queue.join("vm1", "agent_b", desktop=2)
+
+    assert record.desktops[2]["holder"] == "agent_b"
+    assert queue.moved == {}
+
+
+def test_waiting_agent_takes_a_desktop_nobody_asked_for(vms, queue):
+    record = vms.get("vm1")
+    record.desktops = {1: {"holder": "agent_a"}, 2: {"holder": "agent_c"}}
+    queue.join("vm1", "agent_b", desktop=2)
+
+    queue.release("vm1", "agent_a")
+
+    # Desktop 1 isn't the one agent_b asked for, but nobody else waits for it.
+    assert record.desktops[1]["holder"] == "agent_b"
+    assert record.queue == []
+    assert record.wants == {}
+    assert queue.moved == {"agent_b": 2}
+    assert queue.granted == ["agent_b"]
 
 
 def test_free_desktop_goes_to_the_first_that_can_use_it(vms, queue):
@@ -159,9 +185,26 @@ def test_agent_is_in_one_vms_line_at_a_time(vms, queue):
     assert vms.get("vm2").desktops[1]["holder"] is None
 
 
-def test_desktop_the_vm_does_not_have_is_refused(queue):
-    with pytest.raises(ValueError, match="vm1 has no desktop 4; its desktops are 1"):
-        queue.join("vm1", "agent_a", desktop=4)
+def test_desktop_the_vm_does_not_have_is_refused(vms, queue):
+    # Only a desktop no VM can have is refused.
+    with pytest.raises(ValueError, match=f"There is no desktop {MAX_DESKTOPS + 1}: desktops are numbered 1 to {MAX_DESKTOPS}"):
+        queue.join("vm1", "agent_a", desktop=MAX_DESKTOPS + 1)
+    assert vms.get("vm1").queue == []
+
+    # One vm1 doesn't have right now (shut down while unused, or taken back), with desktop 1 free: it takes desktop 1
+    # rather than wait for desktop 4 to come back.
+    place = queue.join("vm1", "agent_a", desktop=4)
+
+    assert place == 0
+    assert vms.get("vm1").desktops == {1: {"holder": "agent_a"}}
+    assert queue.moved == {"agent_a": 4}
+
+    # With no desktop free, it waits for it, and the app adds it again once there is room.
+    place = queue.join("vm1", "agent_b", desktop=4)
+
+    assert place == 1
+    assert vms.get("vm1").queue == ["agent_b"]
+    assert vms.get("vm1").wants == {"agent_b": 4}
 
 
 # --- The line's order ----------------------------------------------------------------------------------------------
