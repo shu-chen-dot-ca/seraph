@@ -79,10 +79,13 @@ def github(monkeypatch):
         github["reads"] += 1
         return github["pull"]
 
-    def search_issues(q, sort):
+    def search_issues(q, sort, per_page, page):
         if github["search_fails"]:
             raise httpx.ConnectError("Network is unreachable")
-        return {"items": github["found"] if q.startswith("is:pr author:") else []}
+        found = []
+        if q.startswith("is:pr author:"):
+            found = github["found"]
+        return {"total_count": len(found), "items": found[(page - 1) * per_page:page * per_page]}
 
     monkeypatch.setattr(pr_tracking, "get_pr_status", get_pr_status)
     monkeypatch.setattr(pr_tracking, "get_action_runs", lambda owner, name, sha: github["runs"])
