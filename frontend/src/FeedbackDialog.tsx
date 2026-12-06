@@ -4,7 +4,7 @@ the live "problems" topic). The agents report it themselves (report_problem: the
 who was unhappy with us, an issue that was already taken, a VM that ran out of memory, ...), and the app adds what it
 sees on its own, like a GitHub token that stopped working (From: Seraph).
 
-Fix all, at the right of the tabs, starts a run: Claude Code fixes all the open feedback at once in Seraph's own VM,
+Fix all, at the right of the tabs, starts a run: Claude Code fixes all the open feedback at once on a desktop of a VM,
 the fixes that pass the tests are pushed and the app is released (github_searcher/problem_fixes.py). A run also starts
 by itself once more than 10 open items no run has tried yet are waiting. While one runs the button waits, and the Runs
 tab links to the VM.
@@ -31,7 +31,7 @@ const TIME: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour:
 // How often the runs are asked for while the dialog is open.
 const POLL_MS = 5000;
 
-type Status = { runs: Run[]; running: boolean; repo: string; vm: string };
+type Status = { runs: Run[]; running: boolean; repo: string };
 
 export default function FeedbackDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const items = useLive("problems");
@@ -113,7 +113,7 @@ export default function FeedbackDialog(props: { open: boolean; onOpenChange: (op
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto">
-          {runs && <FeedbackRuns runs={status?.runs ?? []} vm={status?.vm ?? ""} />}
+          {runs && <FeedbackRuns runs={status?.runs ?? []} />}
           {!runs && rows.length === 0 && <div className="p-3 text-muted-foreground">No feedback.</div>}
           {!runs && rows.length > 0 && (
             <table className="w-full min-w-[860px] table-fixed">
