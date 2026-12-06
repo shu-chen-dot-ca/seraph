@@ -125,11 +125,18 @@ def jobs(tmp_path, monkeypatch):
 @pytest.fixture
 def account(tmp_path, monkeypatch, inbox, jobs):
     """Signed in as sam-example (github_account.json in a temporary folder), with the Inbox and the jobs. httpx.get, the
-    assignment check's call, fails the test unless the test answers it."""
+    assignment check's call, fails the test unless the test answers it. The issue a new PR fixes, read again right before
+    it goes out, is owner/proj#12: open, and nobody else's PR says it fixes it."""
     monkeypatch.setattr(github_account, "DATA_DIR", tmp_path)
     monkeypatch.setattr(github_account, "EVIDENCE_DIR", tmp_path / "evidence")
     (tmp_path / "github_account.json").write_text(json.dumps(ACCOUNT))
     monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: pytest.fail("Nothing may reach GitHub here."))
+
+    def issue_facts(owner, repo, number):
+        assert f"{owner}/{repo}#{number}" == ISSUE
+        return {"issue": {"state": "OPEN", "closedByPullRequestsReferences": {"nodes": []}}}
+
+    monkeypatch.setattr(github_account, "get_issue_facts", issue_facts)
     account = GithubAccount(inbox)
     account.jobs = jobs
     return account
