@@ -9,6 +9,11 @@ it at once; otherwise it waits in the VM's line, even while the VM is off. When 
 to the next one (next_holder) and Agents hears about it (on_grant), which wakes that agent. An agent is in at most
 one VM's line (holding or waiting) at a time.
 
+The desktop an agent asks for is only where it would rather be: when that one is taken (or the VM lacks it) and another
+is free, it gets the free one at once, and copies what it needs from the other desktop's home (queue_for_vm and
+Agents.on_grant tell it how; moved keeps which one it asked for). Waiting for one desktop kept agents in line for
+hours behind others' test runs while a desktop sat free (12-02).
+
 Runs (sandbox/agent/long_runs.py) are long commands agents left going in the VM: a test suite, a big build. They
 are kept here with the VM, from add_run until finish_run, each with its desktop. An agent keeps its desktop while its
 run goes: nobody steps aside.
@@ -18,8 +23,8 @@ up, or one nobody holds, doesn't go to the waiting line until there is room agai
 the waiting line, asking for that desktop, and Agents removes the desktop; nothing the agent runs there is stopped.
 A VM the user suspended (record.suspended) takes nobody new either; the agents holding its desktops go on.
 
-Who is next on a desktop (next_holder): the first in the waiting line that asked for this desktop or for none. The
-line goes in the Issues board's order: an agent with priority (prioritized: the user gave it, or it works on a pull
+Who is next on a desktop (next_holder): the first in the waiting line that asked for this desktop or for none, else
+the first in the line, whatever it asked for. The line goes in the Issues board's order: an agent with priority (prioritized: the user gave it, or it works on a pull
 request of yours that needs action, set by Agents) joins the waiting line ahead of everyone without it, then an agent
 reviewing a PR draft (reviewing: the board's Review, set by Agents), then the rest (In progress and Catalog). One that
 gets priority or a review while it waits moves up to that place (move_to_front for the user's priority, move_up for
@@ -59,6 +64,10 @@ class VMQueue:
         # The agents reviewing a PR draft, set by Agents: they join a waiting line behind everyone with priority, ahead of
         # the rest. Not saved.
         self.reviewing: set[str] = set()
+        # The agents that got another desktop than the one they asked for (it was taken, or the VM lacked it), each with
+        # the one asked for, where its folders are: {agent id: desktop}. Read and cleared by whoever tells the agent
+        # (queue_for_vm, Agents.on_grant). Not saved.
+        self.moved: dict[str, int] = {}
         # The VMs with no room right now, set by Agents (watch_room), each with why ("12% of its memory free, 9 GB of
         # its disk free"): nobody new gets a desktop there. {VM name: why}.
         self.full: dict[str, str] = {}
@@ -71,8 +80,9 @@ class VMQueue:
 
     def next_holder(self, record, desktop: int) -> str | None:
         """Only with the lock held, on a desktop nobody holds: makes the next one its holder, and returns it (None when
-        nobody can take it): the first in the waiting line that asked for this desktop or for none, unless the VM is
-        full, shuts down once its agents are done (graceful_shutdown) or is suspended."""
+        nobody can take it): the first in the waiting line that asked for this desktop or for none, else the first in
+        the line (moved), unless the VM is full, shuts down once its agents are done (graceful_shutdown) or is
+        suspended."""
         line = record.desktops[desktop]
         if record.name in self.full or record.graceful_shutdown or record.suspended:
             return None
@@ -82,11 +92,19 @@ class VMQueue:
                 record.wants.pop(agent_id, None)
                 line["holder"] = agent_id
                 return agent_id
-        return None
+        # Nobody asked for this one: the first in line takes it rather than wait for its own.
+        if not record.queue:
+            return None
+        agent_id = record.queue.pop(0)
+        wanted = record.wants.pop(agent_id, None)
+        if wanted is not None:
+            self.moved[agent_id] = wanted
+        line["holder"] = agent_id
+        return agent_id
 
     def join(self, vm_name: str, agent_id: str, desktop: int | None = None) -> int:
         """0 if the agent holds a desktop of the VM now, else its place in line (1 is next). Joining again gives the same
-        answer. desktop: the one it wants (where its folders are);
+        answer. desktop: the one it would rather have (where its folders are), else any free one (moved);
         None takes any. Which one it got: record.desktop_of(agent_id).
 
         A desktop granted right here is not reported through on_grant: the caller learns it from the 0. Fix all
@@ -111,15 +129,21 @@ class VMQueue:
             # adds it again once there is room (Agents.watch_room).
             if desktop is not None and (desktop < 1 or desktop > MAX_DESKTOPS):
                 raise ValueError(f"There is no desktop {desktop}: desktops are numbered 1 to {MAX_DESKTOPS}")
-            # A desktop nobody holds: the one asked for, or the first such one. A full VM takes nobody new.
+            # A desktop nobody holds: the one asked for, else the first such one (moved: it copies what it needs from the
+            # one it asked for). A full VM takes nobody new.
             free = None
             for number, line in record.desktops.items():
-                if line["holder"] is None and free is None and desktop in [None, number]:
+                if line["holder"] is None and number == desktop:
+                    free = number
+            for number, line in record.desktops.items():
+                if line["holder"] is None and free is None:
                     free = number
             if vm_name in self.full:
                 free = None
             if free is not None:
                 record.desktops[free]["holder"] = agent_id
+                if desktop is not None and free != desktop:
+                    self.moved[agent_id] = desktop
                 record.save()
                 place = 0
             else:
