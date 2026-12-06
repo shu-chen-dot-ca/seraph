@@ -74,6 +74,12 @@ there, until a new read says otherwise. A card taken leaves Catalog's list, so
 its job keeps it on the board, and a job cancelled later sends it back to Open, not to the next agent. Every round,
 Catalog and the board's order drop the cards whose issue left the Issues list.
 
+A new issue in a Prioritized repo (opened in the last FRESH_HOURS, by its facts) goes before every other card but ours,
+in the Prioritized list's order (repo_list.py prioritized: its first repo matters most), also when Concurrent agents
+are all at work, and its agent gets priority on its VM (Agents.set_priority: first in the VM's line, more CPU, until
+its tasks are over). Others race for those: openclaw#210803 (12-02) had someone else's PR up 75 minutes after it
+opened, 5 minutes before our agent had its fix. Its repo's Open PRs at once still hold it, as for every card.
+
 An issue one of our agents opened as you (open_issue in github_searcher/agent/work_tools.py, the Actions in inbox.py)
 is claimed for you on GitHub, and we never give one up: an agent always takes it, whatever its repo's Take issues and
 Open PRs at once say, and whoever else shows up on it later (tagged assigned); only not one that is closed, fixed or
@@ -160,6 +166,8 @@ AUTO_REMOVE_OFF = {
 }
 # How often keep_catalog_agents looks for room for another agent on the board.
 CATALOG_AGENTS_SECONDS = 30
+# A Prioritized repo's issue opened this recently goes first, past Concurrent agents, with priority (take_from_catalog).
+FRESH_HOURS = 6
 # Remove automatically's rules apply right after new tags come in, and this often anyway (issues get older).
 AUTO_REMOVE_SECONDS = 15 * 60
 # The Dashboard's Automation (backend/automation_api.py, which imports this file): its labels rank the repos.
@@ -795,9 +803,27 @@ def take_from_catalog() -> None:
     if not automation.get("take_new", True):
         waiting = [issue_id for issue_id in waiting if columns[issue_id.split("#")[0].lower()] == "target"]
 
+    # A Prioritized repo's new issue (opened in the last FRESH_HOURS): before every other card but ours, in the
+    # Prioritized list's order, also past Concurrent agents, and its agent gets priority on its VM (the top of this file).
+    fresh = []
     for issue_id in waiting:
-        if room <= 0:
-            break
+        fact = facts.get(issue_id)
+        if fact is None or columns[issue_id.split("#")[0].lower()] != "prioritized":
+            continue
+        if datetime.now(UTC) - datetime.fromisoformat(fact["created_at"]) < timedelta(hours=FRESH_HOURS):
+            fresh.append(issue_id)
+    rank = {}
+    for issue_id in waiting:
+        rank[issue_id] = len(prioritized)
+        if issue_id in fresh:
+            rank[issue_id] = prioritized.index(issue_id.split("#")[0].lower())
+        if issue_id.lower() in opened:
+            rank[issue_id] = -1
+    waiting.sort(key=lambda issue_id: rank[issue_id])
+
+    for issue_id in waiting:
+        if room <= 0 and issue_id not in fresh:
+            continue
         repo = issue_id.split("#")[0].lower()
         # Ours go even when the repo is at its Open PRs at once, or all repos are at the Automation's Open pull requests.
         if busy.get(repo, 0) >= limits.get(repo, 1) and issue_id.lower() not in opened:
@@ -805,7 +831,9 @@ def take_from_catalog() -> None:
         if max_open is not None and total >= max_open and issue_id.lower() not in opened:
             continue
         strategy = repo_strategies.get(issue_id.split("#")[0])
-        agents.assign(issue_id, None, None, strategy=(strategy or {}).get("fixer", ""))
+        job = agents.assign(issue_id, None, None, strategy=(strategy or {}).get("fixer", ""))
+        if issue_id in fresh:
+            agents.set_priority(job["agent"], True, "the app: a new issue in a Prioritized repo")
         board = issues.board()
         issues.set_board([each for each in board["catalog"] if each != issue_id], board["order"], board["held"])
         busy[repo] = busy.get(repo, 0) + 1
