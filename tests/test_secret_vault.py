@@ -31,6 +31,12 @@ ON_DISK = {
     "GITHUB_SIGN_IN_TOKEN": "gho_signin",
     "GITHUB_APP_CLIENT_SECRET": "app_secret",
 }
+# What goes to AWS with them, as the text of its file on this computer (no secret in it).
+FILES = {
+    "GITHUB_ACCOUNT": json.dumps({"login": "octocat"}, indent=2),
+    "GITHUB_APP": json.dumps({"client_id": "Iv1.abc"}, indent=2),
+    "CLAUDE_TOKENS": json.dumps({"in_use": "CLAUDE_CODE_OAUTH_TOKEN", "names": {}, "limits": {}, "limited_at": {}}, indent=2),
+}
 ACCESS_KEY_ID = "AKIAEXAMPLEKEY"
 SECRET_ACCESS_KEY = "example/secret/access/key"
 DENIED = {"Error": {"Code": "AccessDeniedException", "Message": "not allowed"}}
@@ -130,8 +136,9 @@ def aws(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def keyring(monkeypatch):
-    """The fake secret-tool, the only subprocess secret_vault can run here."""
+    """The fake secret-tool, the only subprocess secret_vault can run here. It counts as installed."""
     tool = FakeSecretTool()
+    monkeypatch.setattr(secret_vault.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(secret_vault, "subprocess", SimpleNamespace(run=tool.run))
     return tool
 
@@ -227,11 +234,11 @@ def test_move_puts_every_secret_in_aws(aws):
     secret_vault.move(ACCESS_KEY_ID, SECRET_ACCESS_KEY, "ca-central-1")
 
     assert aws.created is True
-    assert json.loads(aws.secrets["seraph/secrets"]) == ON_DISK
+    assert json.loads(aws.secrets["seraph/secrets"]) == {**ON_DISK, **FILES}
     assert aws.made == [
         {"service": "secretsmanager", "region_name": "ca-central-1", "aws_access_key_id": ACCESS_KEY_ID, "aws_secret_access_key": SECRET_ACCESS_KEY}
     ]
-    assert secret_vault.VALUES == ON_DISK
+    assert secret_vault.VALUES == {**ON_DISK, **FILES}
 
 
 def test_move_deletes_secrets_json(home):
@@ -252,7 +259,7 @@ def test_move_says_where_they_are_now(home):
 
     assert status["kind"] == "aws"
     assert status["on_disk"] == []
-    assert status["names"] == sorted(ON_DISK)
+    assert status["names"] == sorted({**ON_DISK, **FILES})
     settings = json.loads((home / "data" / "secret_vault.json").read_text())
     assert settings["kind"] == "aws"
     assert settings["region"] == "ca-central-1"
@@ -279,7 +286,9 @@ def test_pasted_fields_are_trimmed(aws, keyring):
     assert json.loads(keyring.calls[0]["input"])["access_key_id"] == ACCESS_KEY_ID
 
 
-def test_move_adds_to_what_the_secret_already_has(aws):
+def test_move_keeps_what_the_secret_already_has(aws):
+    # Another computer signed in first: its tokens stay, this computer's only fill in what the secret doesn't have, and
+    # this computer uses AWS's from now on.
     aws.secrets["seraph/secrets"] = json.dumps({"SOMETHING_ELSE": "kept", "GITHUB_TOKEN": "ghp_old"})
 
     secret_vault.move(ACCESS_KEY_ID, SECRET_ACCESS_KEY, "ca-central-1")
@@ -287,7 +296,44 @@ def test_move_adds_to_what_the_secret_already_has(aws):
     kept = json.loads(aws.secrets["seraph/secrets"])
     assert aws.created is False
     assert kept["SOMETHING_ELSE"] == "kept"
-    assert kept["GITHUB_TOKEN"] == "ghp_first"
+    assert kept["GITHUB_TOKEN"] == "ghp_old"
+    assert kept["GITHUB_TOKEN_2"] == "ghp_second"
+    assert os.environ["GITHUB_TOKEN"] == "ghp_old"
+
+
+def test_a_new_computer_takes_everything_from_aws(aws, home):
+    # Signing in to AWS is all another computer needs: the tokens, your GitHub account, the sign-in app and the Claude
+    # tokens' names come from the secret, whatever its data/ had.
+    aws.secrets["seraph/secrets"] = json.dumps({
+        "GITHUB_TOKEN": "ghp_aws",
+        "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat-aws",
+        "GITHUB_SIGN_IN_TOKEN": "gho_aws",
+        "GITHUB_APP_CLIENT_SECRET": "app_secret_aws",
+        "GITHUB_ACCOUNT": json.dumps({"login": "shu"}),
+        "GITHUB_APP": json.dumps({"client_id": "Ov23aws"}),
+        "CLAUDE_TOKENS": json.dumps({"in_use": "CLAUDE_CODE_OAUTH_TOKEN", "names": {"CLAUDE_CODE_OAUTH_TOKEN": "Work"}, "limits": {}, "limited_at": {}}),
+    })
+
+    secret_vault.move(ACCESS_KEY_ID, SECRET_ACCESS_KEY, "us-east-1")
+
+    assert json.loads((home / "data" / "github_account.json").read_text()) == {"login": "shu"}
+    assert json.loads((home / "data" / "github_app.json").read_text()) == {"client_id": "Ov23aws"}
+    assert secret_vault.VALUES["GITHUB_SIGN_IN_TOKEN"] == "gho_aws"
+    assert secret_vault.VALUES["GITHUB_APP_CLIENT_SECRET"] == "app_secret_aws"
+    assert secret_vault.CLAUDE_SETTINGS["names"] == {"CLAUDE_CODE_OAUTH_TOKEN": "Work"}
+    assert os.environ["GITHUB_TOKEN"] == "ghp_aws"
+    assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat-aws"
+    assert not (home / "data" / "secrets.json").exists()
+
+
+def test_move_needs_secret_tool(aws, home, monkeypatch):
+    monkeypatch.setattr(secret_vault.shutil, "which", lambda name: None)
+
+    with pytest.raises(ValueError, match="secret-tool isn't installed"):
+        secret_vault.move(ACCESS_KEY_ID, SECRET_ACCESS_KEY, "us-east-1")
+
+    assert aws.made == []
+    assert json.loads((home / "data" / "secrets.json").read_text()) == SECRETS
 
 
 @pytest.mark.parametrize(
@@ -367,7 +413,7 @@ def test_what_is_left_on_disk_moves_with_the_same_key(in_aws, home, keyring):
 
     assert in_aws.made == []
     assert keyring.calls == []
-    assert json.loads(in_aws.secrets["seraph/secrets"]) == ON_DISK
+    assert json.loads(in_aws.secrets["seraph/secrets"]) == {**ON_DISK, **FILES}
     assert not (home / "data" / "secrets.json").exists()
     assert status["region"] == "ca-central-1"
     assert status["on_disk"] == []
@@ -393,6 +439,16 @@ def test_signing_out_twice_is_fine(in_aws):
     secret_vault.put("GITHUB_SIGN_IN_TOKEN", None)
 
     assert json.loads(in_aws.secrets["seraph/secrets"]) == {"GITHUB_TOKEN": "ghp_first"}
+
+
+def test_naming_a_claude_token_goes_to_aws(in_aws, monkeypatch):
+    in_aws.secrets["seraph/secrets"] = json.dumps({"GITHUB_TOKEN": "ghp_first", "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat-claude"})
+    monkeypatch.setattr(secret_vault, "VALUES", {"GITHUB_TOKEN": "ghp_first", "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat-claude"})
+
+    secret_vault.name_claude("CLAUDE_CODE_OAUTH_TOKEN", "Work")
+
+    kept = json.loads(json.loads(in_aws.secrets["seraph/secrets"])["CLAUDE_TOKENS"])
+    assert kept["names"] == {"CLAUDE_CODE_OAUTH_TOKEN": "Work"}
 
 
 def test_put_refused_keeps_what_was_there(in_aws):

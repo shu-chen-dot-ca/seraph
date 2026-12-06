@@ -14,6 +14,11 @@ DATA_DIR/secrets.json is {name: value}, and only this computer's user may read i
 the ones Settings sets (save()).
 
 In AWS they are one secret, SECRET_NAME, a JSON object of name → value, and none of them is on this computer's disk.
+What goes with them is in the secret too, as the text of its file here (no secret in it then): your GitHub account
+(GITHUB_ACCOUNT, DATA_DIR/github_account.json), the sign-in app (GITHUB_APP, DATA_DIR/github_app.json) and the Claude
+tokens' names and limits (CLAUDE_TOKENS, CLAUDE_PATH). AWS has the last word: at every start those files are written
+from it (one it doesn't have yet goes there), so a computer signed in to AWS starts like the others, whatever its data/
+had. Every change goes to AWS as it is made.
 DATA_DIR/secret_vault.json says they are there: {"kind": "aws", "region", "secret_name", "moved_at"}. Without that file
 they are on this computer. The one key left here is the AWS access key that reads the secret, kept in the system
 keyring (GNOME Keyring: encrypted, unlocked when you log in) with secret-tool under KEYRING_ITEM, never in a file. It
@@ -34,9 +39,11 @@ run on a token said about its usage limit ("You've hit your weekly limit · rese
 a run there goes through again, or its reset time passes (status()). A limit on the one in use switches to the next one
 by itself.
 
-save() sets or removes one token, where they are kept, and in os.environ. move() moves what is on this computer to AWS:
-it adds it to the secret, reads the secret back to check it, keeps the access key in the keyring, and only then removes
-it from DATA_DIR/secrets.json and the two files. put() changes one value in AWS (signing in and out,
+save() sets or removes one token, where they are kept, and in os.environ. move() signs this computer in to AWS: it adds
+what is on this computer to the secret (only the names the secret doesn't have yet: another computer that signed in
+first keeps its tokens, sign-in and names), reads the secret back to check it, keeps the access key in the keyring, and
+only then takes everything from AWS, like a start: secrets.json goes, and the files are written from it. put() changes
+one value in AWS (signing in and out,
 github_account.py). One change at a time is enough: they come from your own clicks.
 
     python -m github_searcher.secret_vault     # where they are kept, and which are still on this computer
@@ -45,6 +52,7 @@ github_account.py). One change at a time is enough: they come from your own clic
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from datetime import UTC, datetime, timedelta
@@ -125,9 +133,8 @@ for name, value in VALUES.items():
         continue
     if is_token(name):
         os.environ[name] = value
+# Read from CLAUDE_PATH at the bottom of this file, once AWS had its say.
 CLAUDE_SETTINGS = {"in_use": None, "names": {}, "limits": {}, "limited_at": {}}
-if os.environ.get("SERAPH_TESTS") != "1" and CLAUDE_PATH.is_file():
-    CLAUDE_SETTINGS.update(json.loads(CLAUDE_PATH.read_text()))
 
 
 def claude_tokens() -> list[str]:
@@ -176,9 +183,12 @@ def use_claude(name: str | None = None) -> None:
         if token in tokens:
             limited_at[token] = at
     changed = {"in_use": in_use, "names": names, "limits": limits, "limited_at": limited_at}
-    if changed != CLAUDE_SETTINGS:
-        CLAUDE_SETTINGS.update(changed)
-        CLAUDE_PATH.write_text(json.dumps(CLAUDE_SETTINGS, indent=2))
+    if changed == CLAUDE_SETTINGS:
+        return
+    CLAUDE_SETTINGS.update(changed)
+    CLAUDE_PATH.write_text(json.dumps(CLAUDE_SETTINGS, indent=2))
+    if SETTINGS is not None:
+        put("CLAUDE_TOKENS", json.dumps(CLAUDE_SETTINGS, indent=2))
 
 
 def name_claude(name: str, text: str) -> None:
@@ -191,6 +201,8 @@ def name_claude(name: str, text: str) -> None:
     else:
         CLAUDE_SETTINGS["names"][name] = text
     CLAUDE_PATH.write_text(json.dumps(CLAUDE_SETTINGS, indent=2))
+    if SETTINGS is not None:
+        put("CLAUDE_TOKENS", json.dumps(CLAUDE_SETTINGS, indent=2))
 
 
 def mark_limit(token: str | None, text: str | None) -> None:
@@ -209,6 +221,8 @@ def mark_limit(token: str | None, text: str | None) -> None:
             CLAUDE_SETTINGS["limits"][token] = text
             CLAUDE_SETTINGS["limited_at"][token] = datetime.now(UTC).isoformat()
         CLAUDE_PATH.write_text(json.dumps(CLAUDE_SETTINGS, indent=2))
+        if SETTINGS is not None:
+            put("CLAUDE_TOKENS", json.dumps(CLAUDE_SETTINGS, indent=2))
     if text is None or token != CLAUDE_SETTINGS["in_use"] or len(tokens) == 1:
         return
     start = tokens.index(token)
@@ -227,6 +241,7 @@ def status() -> dict:
     value."""
     # A limit whose reset time has passed is over, also on a token not in use, where no run says so: "resets 1:10am
     # (America/New_York)" is the first 1:10am after it was hit, "resets Nov 25, 7am (...)" that day.
+    over = False
     for token, text in list(CLAUDE_SETTINGS["limits"].items()):
         found = re.search(r"resets (?:([A-Z][a-z]{2}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?(am|pm) \(([^)]+)\)", text)
         hit_at = CLAUDE_SETTINGS["limited_at"].get(token)
@@ -250,7 +265,11 @@ def status() -> dict:
         if datetime.now(UTC) >= reset:
             del CLAUDE_SETTINGS["limits"][token]
             del CLAUDE_SETTINGS["limited_at"][token]
-            CLAUDE_PATH.write_text(json.dumps(CLAUDE_SETTINGS, indent=2))
+            over = True
+    if over:
+        CLAUDE_PATH.write_text(json.dumps(CLAUDE_SETTINGS, indent=2))
+    if over and SETTINGS is not None:
+        put("CLAUDE_TOKENS", json.dumps(CLAUDE_SETTINGS, indent=2))
     tokens = []
     for name, value in VALUES.items():
         if is_token(name) and value != "":
@@ -317,12 +336,15 @@ def save(name: str, value: str | None) -> None:
 
 
 def move(access_key_id: str, secret_access_key: str, region: str) -> dict:
-    """Moves the secrets on this computer to AWS (module docstring), then gives status(). ValueError says why not; then
-    nothing was removed from this computer."""
+    """Signs this computer in to AWS (module docstring), then gives status(). What the secret has stays as it is: this
+    computer's only fill in what it doesn't have. ValueError says why not; then nothing was removed from this computer."""
     global SETTINGS, CLIENT, VALUES
     access_key_id = access_key_id.strip()
     secret_access_key = secret_access_key.strip()
     region = region.strip()
+    # The access key goes in the keyring with secret-tool: without it, the next start couldn't read AWS.
+    if access_key_id != "" and shutil.which("secret-tool") is None:
+        raise ValueError("secret-tool isn't installed: sudo apt install libsecret-tools (Debian, Ubuntu) or sudo dnf install libsecret (Fedora).")
     client = CLIENT
     if access_key_id != "" or SETTINGS is None:
         if access_key_id == "" or secret_access_key == "" or region == "":
@@ -332,26 +354,28 @@ def move(access_key_id: str, secret_access_key: str, region: str) -> dict:
         region = SETTINGS["region"]
 
     # What is on this computer, and what an earlier move put in AWS (it goes along when the key is for another region
-    # or account).
+    # or account). Your GitHub account and the sign-in app go without their secrets, as the text of their files.
     found = dict(VALUES)
     if SECRETS_PATH.is_file():
         for name, value in json.loads(SECRETS_PATH.read_text()).items():
             if value != "":
                 found[name] = value
     account_path = DATA_DIR / "github_account.json"
-    account = None
     if account_path.is_file():
         account = json.loads(account_path.read_text())
-    if account is not None and "token" in account:
-        found["GITHUB_SIGN_IN_TOKEN"] = account["token"]
+        if "token" in account:
+            found["GITHUB_SIGN_IN_TOKEN"] = account.pop("token")
+        found["GITHUB_ACCOUNT"] = json.dumps(account, indent=2)
     app_path = DATA_DIR / "github_app.json"
-    app = None
     if app_path.is_file():
         app = json.loads(app_path.read_text())
-    if app is not None and "client_secret" in app:
-        found["GITHUB_APP_CLIENT_SECRET"] = app["client_secret"]
+        if "client_secret" in app:
+            found["GITHUB_APP_CLIENT_SECRET"] = app.pop("client_secret")
+        found["GITHUB_APP"] = json.dumps(app, indent=2)
+    found["CLAUDE_TOKENS"] = json.dumps(CLAUDE_SETTINGS, indent=2)
 
-    # Into AWS, added to what the secret has (made the first time), then read back.
+    # Into AWS: what the secret has stays (another computer signed in first), this computer's fill in the rest. Made the
+    # first time, then read back.
     exists = True
     values = {}
     try:
@@ -360,7 +384,9 @@ def move(access_key_id: str, secret_access_key: str, region: str) -> dict:
         exists = False
     except (BotoCoreError, ClientError) as error:
         raise ValueError(f"Couldn't read AWS Secrets Manager: {error}") from None
-    values.update(found)
+    for name, value in found.items():
+        if name not in values:
+            values[name] = value
     try:
         if exists:
             client.put_secret_value(SecretId=SECRET_NAME, SecretString=json.dumps(values))
@@ -385,14 +411,22 @@ def move(access_key_id: str, secret_access_key: str, region: str) -> dict:
     CLIENT = client
     VALUES = values
 
-    # Off this computer's disk: secrets.json goes, and the two files keep the rest.
+    # This computer takes everything from AWS, like a start: the tokens in os.environ (the agents' Claude one by
+    # use_claude()), the files written from it with no secret in them, and secrets.json gone.
+    for name, value in VALUES.items():
+        if name == CLAUDE or (name.startswith(CLAUDE + "_") and name.removeprefix(CLAUDE + "_").isdigit()):
+            continue
+        if is_token(name):
+            os.environ[name] = value
+    for name, path in [("GITHUB_ACCOUNT", account_path), ("GITHUB_APP", app_path), ("CLAUDE_TOKENS", CLAUDE_PATH)]:
+        if name in VALUES:
+            path.write_text(VALUES[name])
     SECRETS_PATH.unlink(missing_ok=True)
-    if account is not None and "token" in account:
-        del account["token"]
-        account_path.write_text(json.dumps(account, indent=2))
-    if app is not None and "client_secret" in app:
-        del app["client_secret"]
-        app_path.write_text(json.dumps(app, indent=2))
+    CLAUDE_SETTINGS.update(json.loads(VALUES["CLAUDE_TOKENS"]))
+    use_claude()
+    # The search tokens from AWS are used from now on. Imported here: token_balancer imports this file first.
+    from github_searcher.token_balancer import BALANCER
+    BALANCER.load()
     return status()
 
 
@@ -411,6 +445,16 @@ def put(name: str, value: str | None) -> None:
     VALUES.update(values)
 
 
+# What goes with the secrets in AWS (module docstring): AWS has the last word at every start, and a file it doesn't have
+# yet goes there from this computer (where they were kept only, before 12-06). Here, below put().
+if SETTINGS is not None:
+    for name, path in [("GITHUB_ACCOUNT", DATA_DIR / "github_account.json"), ("GITHUB_APP", DATA_DIR / "github_app.json"), ("CLAUDE_TOKENS", CLAUDE_PATH)]:
+        if name in VALUES:
+            path.write_text(VALUES[name])
+        elif path.is_file():
+            put(name, path.read_text())
+if os.environ.get("SERAPH_TESTS") != "1" and CLAUDE_PATH.is_file():
+    CLAUDE_SETTINGS.update(json.loads(CLAUDE_PATH.read_text()))
 # The agents' Claude token in use goes in os.environ (here, below the functions it needs).
 use_claude()
 

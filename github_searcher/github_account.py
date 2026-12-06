@@ -11,13 +11,13 @@ have more than one account on github.com.
 
 For that the app is registered on GitHub as an OAuth App, once, by you (the Account page walks you through it).
 save_app() keeps its client ID and secret in DATA_DIR/github_app.json, not .env (the secret in AWS Secrets Manager
-instead, once the secrets are there: secret_vault.py). An OAuth App, not a GitHub App:
+instead, once the secrets are there, and the rest of the file too: secret_vault.py). An OAuth App, not a GitHub App:
 signing in with a GitHub App only works on the repos it is installed on, so it couldn't open PRs on other people's
 projects (fine-grained tokens can't either). An organization may block OAuth Apps it hasn't approved; for those,
 connect() also takes a classic token pasted by hand (Use a token instead).
 
 connect() checks the token with GitHub and keeps it in DATA_DIR/github_account.json, a file only this computer's user
-may read, or in AWS Secrets Manager once the secrets are there (secret_vault.py; the file keeps the rest). Sign out
+may read, or in AWS Secrets Manager once the secrets are there (secret_vault.py; the file keeps the rest, and AWS has it too). Sign out
 (disconnect()) deletes it. The browser only ever gets status(): who you are signed in as, what the token may do and
 whether sign in is set up, never the token or the secret. Agents and the VMs never get them
 either; only the Inbox's Approve and Send to GitHub (backend/inbox_api.py) and the GitHub tab's buttons
@@ -216,6 +216,7 @@ class GithubAccount:
         if secret_vault.SETTINGS is not None:
             secret_vault.put("GITHUB_APP_CLIENT_SECRET", client_secret)
             del app["client_secret"]
+            secret_vault.put("GITHUB_APP", json.dumps(app, indent=2))
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         # Made readable by this computer's user only, before the secret goes in. Write, then rename.
         temporary = self.app_path.with_name("github_app.json.tmp")
@@ -295,6 +296,7 @@ class GithubAccount:
         if secret_vault.SETTINGS is not None:
             secret_vault.put("GITHUB_SIGN_IN_TOKEN", token)
             del account["token"]
+            secret_vault.put("GITHUB_ACCOUNT", json.dumps(account, indent=2))
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         # Made readable by this computer's user only, before the token goes in. Write, then rename.
         temporary = self.path.with_name("github_account.json.tmp")
@@ -309,6 +311,7 @@ class GithubAccount:
         """Sign out. ValueError when AWS Secrets Manager (secret_vault.py) won't let the token go: still signed in."""
         if secret_vault.SETTINGS is not None:
             secret_vault.put("GITHUB_SIGN_IN_TOKEN", None)
+            secret_vault.put("GITHUB_ACCOUNT", None)
         self.path.unlink(missing_ok=True)
 
     def send(self, draft_id: str) -> dict:
