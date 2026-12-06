@@ -35,7 +35,7 @@ from sandbox.agent.computer_use import Computer, ComputerError
 from sandbox.file_transfer import FileTransferError
 from sandbox.images import ImagesError
 from sandbox.vm import NOVNC_PORT, TERMINAL_PORT, VMError
-from sandbox.vms import FIX_VM, MAX_DESKTOPS_DEFAULT, VMRecord, VMsError
+from sandbox.vms import MAX_DESKTOPS_DEFAULT, VMRecord, VMsError
 
 router = APIRouter(prefix="/api")
 
@@ -128,8 +128,6 @@ class RenameRequest(BaseModel):
 async def rename_vm(name: str, body: RenameRequest) -> dict:
     """Gives the VM another name, running or not. Agents aimed at it and the jobs on it follow."""
     new_name = body.name.strip()
-    if name == FIX_VM:
-        raise HTTPException(status_code=400, detail=f"{FIX_VM} is Seraph's own VM, for Fix all on the Feedback page: it keeps its name.")
     try:
         record = await asyncio.to_thread(vms.rename, name, new_name)
     except VMsError as error:
@@ -152,8 +150,6 @@ async def delete_vm(name: str) -> dict:
         record = vms.get(name)
     except VMsError as error:
         raise HTTPException(status_code=404, detail=str(error))
-    if name == FIX_VM:
-        raise HTTPException(status_code=400, detail=f"{FIX_VM} is Seraph's own VM, for Fix all on the Feedback page: it can't be deleted.")
     try:
         await asyncio.to_thread(vms.delete, name)
     except VMsError as error:
@@ -242,8 +238,6 @@ async def graceful_shutdown_vm(name: str) -> dict:
     """No agent new to it gets a desktop; the ones on it finish, then Agents.watch_room shuts it down. A start or
     restart makes it a normal VM again. async: it only sets a flag, so it never waits behind the thread pool's
     Incus calls."""
-    if name == FIX_VM:
-        raise HTTPException(status_code=400, detail=f"{FIX_VM} is Seraph's own VM, for Fix all on the Feedback page: it stays on.")
     try:
         record = vms.get(name)
     except VMsError as error:
