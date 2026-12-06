@@ -75,4 +75,4 @@ BALANCER.problems = problems
 token_usage = TokenUsage()
 updates = Updates(github_account, crashes)
 # Fix problems: the daily run that fixes the problems, pushes the fixes and releases the app (Settings).
-problem_fixes = ProblemFixes(problems, github_account, updates, vms, images)
+problem_fixes = ProblemFixes(problems, github_account, updates, vms, queue)

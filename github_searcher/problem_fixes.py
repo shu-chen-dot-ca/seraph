@@ -1,5 +1,5 @@
-"""Fix all: a run, where Claude Code works through all the open feedback (problems.py) at once, in one session, in
-Seraph's own VM (sandbox/vms.py FIX_VM), each fix with a regression test. The fixes must pass the tests before they are
+"""Fix all: a run, where Claude Code works through all the open feedback (problems.py) at once, in one session, on a
+desktop of one of the agents' VMs (take_desktop), each fix with a regression test. The fixes must pass the tests before they are
 pushed to main, main is released on GitHub, and the live copy installs the release by itself (backend/updates_api.py
 AUTO_INSTALL), which deploy/switch.sh takes back when it goes wrong. backend/problem_fixes_api.py runs it.
 
@@ -15,8 +15,10 @@ A run:
 1. Its clone of the app's repo here (FIX_DIR, never your working copy) is made the same as main on GitHub, acting on
    GitHub as you (your sign-in). It gets CI's .env (.env.example with DATA_DIR=data, so the tests never
    see your data) and its packages.
-2. With open feedback, Seraph's VM is made the first time (from the default image, with the default CPUs, memory and
-   disk and one desktop) or started. It gets that clone (a git bundle, with no remote: it can't push), the same .env, a
+2. With open feedback, it takes a desktop in a running VM that takes agents, like an agent does: held as FIX_HOLDER in
+   the VM's queue (sandbox/vm_queue.py), the first VM with one free, else it waits in the first one's line (a desktop is
+   added for it while there is room). There was a VM of its own until 12-02; the user wanted it gone. It works in its
+   own folder of that desktop's home (~/fix-all), as the agents on the other desktops work in theirs. It gets that clone (a git bundle, with no remote: it can't push), the same .env, a
    copy of the data folder without the VMs and any secret (DATA_LEFT_OUT), and your Claude Code memory
    of this repo from your own sessions, where its Claude Code finds it (SET_UP). Then Claude Code (claude -p, its model
    in claude_models.py, at max effort, allowed everything in the VM) gets all the feedback at once (PROMPT). It runs
@@ -31,7 +33,7 @@ A run:
    outage, a maintainer's own choice, the host computer) or something fixed already gets no code change, so the app
    isn't bent to one case. It answers which items it fixed, which need no change (closed at once, with why), why the
    others weren't fixed, and the next steps those two point to, for you or a later run (ANSWER). Its commits come back
-   here as a git bundle. The VM stops when the run ends, however it ends.
+   here as a git bundle. Its desktop goes back when the run ends, however it ends, with what it left going there.
 3. The commits must go on top of the clone's main, be Conventional Commits, leave nothing uncommitted, hold none of your
    secrets and keep to the scope (out_of_scope): nothing in LOCKED changed, no test deleted, no fewer tests, and no repo
    a feedback item was about named outside tests/ (a fix is for every case of its kind, not one repo). Then they go on
@@ -58,11 +60,12 @@ Kept in DATA_DIR/problem_fixes.json:
           "commits": ["<sha> <title>"], "release": the tag released | None,
           "error": why it failed, or why the fixes were dropped | "", "output": the end of the failing step's output | "",
           "cost_usd": Claude Code's cost | None,
-          "base": main's commit the fixes go on | missing, "claude_at": when Claude Code started in the VM | missing}
+          "base": main's commit the fixes go on | missing, "claude_at": when Claude Code started in the VM | missing,
+          "vm", "desktop": where it works (take_desktop) | missing}
 
 The file and runs from when it ran every day also have "on", "hour", "minute", "changed_at" and "pid"; nothing reads
 them. A run the app's restart (or closing it) cut off while Claude Code worked goes on at the next start (go_on).
-Cut off before that, it is failed, and Seraph's VM stopped.
+Cut off before that, it is failed, and its desktop goes back.
 
     python -m github_searcher.problem_fixes     # one run now, in this terminal
 """
@@ -86,7 +89,7 @@ from github_searcher import secret_vault, token_usage
 from github_searcher.claude_models import MODELS, SIDE_MODEL
 from github_searcher.projects import SECTIONS, SELF_REPO, TITLE
 from sandbox.agent.computer_use import DESKTOP_ENV
-from sandbox.vms import CPUS_DEFAULT, DISK_GB_DEFAULT, FIX_VM, MEMORY_GB_DEFAULT, VMsError
+from sandbox.vms import VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # override: the backend reloads itself on code changes, and .env changes should apply then too.
@@ -94,7 +97,7 @@ load_dotenv(PROJECT_ROOT / ".env", override=True)
 
 DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
 # Next to the live copy's releases (deploy/install.sh), outside any working copy: the clone, and the files that go to
-# Seraph's VM and come back from it.
+# the VM and come back from it.
 FIX_DIR = Path(os.environ.get("SERAPH_HOME") or Path.home() / "seraph") / "fixer"
 VM_FILES_DIR = FIX_DIR.parent / "fixer-vm"
 API = "https://api.github.com"
@@ -112,6 +115,9 @@ CLAUDE_SECONDS = 4 * 60 * 60
 # How often the run looks whether Claude Code in the VM has ended.
 WAIT_SECONDS = 30
 VM_SECONDS = 15 * 60
+# Who holds Fix all's desktop in a VM's queue (sandbox/vm_queue.py), where an agent's id would be: the app itself, as on
+# the Feedback page.
+FIX_HOLDER = "seraph"
 # How much of a failing step's output is kept.
 OUTPUT_CHARS = 4000
 # What a run may never change (a file, or a folder ending in /; .env is every .env file): what runs, installs, watches
@@ -183,9 +189,12 @@ ANSWER = {
 PROMPT = """You are making Seraph better from its feedback, with nobody watching: nobody can answer a question or approve
 anything, so decide yourself. Build until it's working: run the tests, the build and the app as often as you need.
 
-Where you are: Seraph's own VM. ~/seraph is a clone of main with no remote (never push), and its data/ is a copy of the
-real data folder, without the VMs and the secrets. `SERAPH_CHECK=1 ./run.sh` (in the background, its output in a file)
-runs the app on that copy: its page at http://localhost:5173, its API on the BACKEND_PORT in .env. SERAPH_CHECK=1 starts
+Where you are: a desktop of one of Seraph's VMs, in your own home folder, while Seraph's agents work on its other
+desktops. Leave everything outside your home alone (other homes, Docker containers and images, system packages), and
+never stop, restart or slow down the VM. ~/fix-all/seraph is a clone of main with no remote (never push), and its data/
+is a copy of the real data folder, without the VMs and the secrets. `SERAPH_CHECK=1 ./run.sh` (in the background, its output in a file)
+runs the app on that copy: its page at http://localhost:5173, its API on the BACKEND_PORT in .env (an agent's project
+may use one of those ports: then set BACKEND_PORT in .env to a free one, which stays in the VM). SERAPH_CHECK=1 starts
 no agents and nothing in the background, so nothing acts on GitHub or anywhere else. There is no Incus in this VM, so
 what the app does with VMs fails here: that is expected. Stop the app before you finish.
 
@@ -239,17 +248,17 @@ why (not_fixed), and the next steps (next_steps).
 
 The feedback, newest first:
 """
-# Run in Seraph's VM as its desktop's user, after name= and email= (your GitHub name and noreply address, to commit
+# Run in the VM as its desktop's user, after name= and email= (your GitHub name and noreply address, to commit
 # with): the clone from the bundle with no remote, the data copy in it (data/, CI's DATA_DIR), your memory where Claude
 # Code looks for this folder's (~/.claude/projects/<its path, - for every other character>/memory), the packages, and
 # Claude Code itself or its newest version.
 SET_UP = """
 set -e
 export PATH="$HOME/.local/bin:$PATH"
-rm -rf ~/seraph ~/fix
-mkdir -p ~/fix
-git clone -q -b main /tmp/seraph.bundle ~/seraph
-cd ~/seraph
+rm -rf ~/fix-all
+mkdir -p ~/fix-all/run
+git clone -q -b main /tmp/seraph.bundle ~/fix-all/seraph
+cd ~/fix-all/seraph
 git remote remove origin
 git config user.name "$name"
 git config user.email "$email"
@@ -263,22 +272,22 @@ uv sync --locked
 npm --prefix frontend ci --no-audit --no-fund
 if command -v claude > /dev/null; then claude update || true; else curl -fsSL https://claude.ai/install.sh | bash; fi
 """
-# Run in Seraph's VM as its desktop's user, after model=, side_model= and schema=, with the token on the first line of
+# Run in the VM as its desktop's user, after model=, side_model= and schema=, with the token on the first line of
 # its stdin and the prompt after it. It returns at once: Claude Code goes on in a session of its own, with seraph-fix-all
 # the last word of its command line (vm.kill_tagged), whatever happens to the app. The token is only in its environment.
-# Claude Code's log goes to ~/fix/claude.jsonl, its errors to ~/fix/claude.err, and its exit code to ~/fix/exit.
+# Claude Code's log goes to ~/fix-all/run/claude.jsonl, its errors to ~/fix-all/run/claude.err, and its exit code to ~/fix-all/run/exit.
 RUN = """
 export PATH="$HOME/.local/bin:$PATH"
 read -r CLAUDE_CODE_OAUTH_TOKEN
 export CLAUDE_CODE_OAUTH_TOKEN
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="$side_model"
 export model schema
-cat > ~/fix/prompt.txt
-cd ~/seraph
+cat > ~/fix-all/run/prompt.txt
+cd ~/fix-all/seraph
 setsid bash -c 'claude -p --model "$model" --effort max --permission-mode bypassPermissions --output-format stream-json --verbose \
-    --json-schema "$schema" --no-session-persistence < ~/fix/prompt.txt > ~/fix/claude.jsonl 2> ~/fix/claude.err; echo $? > ~/fix/exit' seraph-fix-all < /dev/null > /dev/null 2>&1 &
+    --json-schema "$schema" --no-session-persistence < ~/fix-all/run/prompt.txt > ~/fix-all/run/claude.jsonl 2> ~/fix-all/run/claude.err; echo $? > ~/fix-all/run/exit' seraph-fix-all < /dev/null > /dev/null 2>&1 &
 """
-# ~/fix/show.py in Seraph's VM: what Claude Code says and each tool it uses, as it goes, from its log on stdin. A terminal
+# ~/fix-all/run/show.py in the VM: what Claude Code says and each tool it uses, as it goes, from its log on stdin. A terminal
 # on the VM's desktop runs it.
 SHOW = """import json
 import sys
@@ -304,14 +313,14 @@ class FixError(Exception):
 
 
 class ProblemFixes:
-    def __init__(self, problems, github_account, updates, vms, images):
+    def __init__(self, problems, github_account, updates, vms, queue):
         self.problems = problems
         self.github_account = github_account
         # The live copy's updates: told to look for the new release at once.
         self.updates = updates
-        # Seraph's own VM is one of them, made from the default image.
+        # The agents' VMs and their queue (sandbox/vm_queue.py): a run takes a desktop there like an agent.
         self.vms = vms
-        self.images = images
+        self.queue = queue
         self.path = DATA_DIR / "problem_fixes.json"
         self.lock = threading.Lock()
         self.data = {"runs": []}
@@ -320,20 +329,17 @@ class ProblemFixes:
         last = None
         if self.data["runs"]:
             last = self.data["runs"][0]
-        # A run the restart cut off while Claude Code worked: Claude Code goes on in Seraph's VM by itself, so the run
-        # goes on with it.
+        # A run the restart cut off while Claude Code worked: Claude Code goes on in the VM by itself, so the run goes on
+        # with it.
         if last is not None and last["state"] == "running" and last.get("claude_at"):
             threading.Thread(target=self.go_on, args=(last,), daemon=True).start()
-        # Cut off before that: failed, and Seraph's VM stopped.
+        # Cut off before that: failed, and its desktop goes back.
         elif last is not None and last["state"] == "running":
             last["state"] = "failed"
             last["error"] = "Cut off: the app restarted during the run."
             last["ended_at"] = datetime.now(UTC).isoformat()
             self.save()
-            try:
-                self.vms.stop_in_background(FIX_VM)
-            except VMsError:
-                pass
+            self.queue.leave_all(FIX_HOLDER)
 
     def save(self) -> None:
         """Write it to disk. Called with the lock held, after every change."""
@@ -343,11 +349,12 @@ class ProblemFixes:
         temporary.replace(self.path)
 
     def status(self) -> dict:
-        """What the Feedback page shows: the runs, whether one runs now, the app's repo and Seraph's VM."""
+        """What the Feedback page shows: the runs (each with its VM and desktop once it has one), whether one runs now,
+        and the app's repo."""
         with self.lock:
             data = copy.deepcopy(self.data)
         running = len(data["runs"]) > 0 and data["runs"][0]["state"] == "running"
-        return {"runs": data["runs"], "running": running, "repo": SELF_REPO, "vm": FIX_VM}
+        return {"runs": data["runs"], "running": running, "repo": SELF_REPO}
 
     def due(self) -> bool:
         """Whether a run starts by itself now (backend/problem_fixes_api.py keep_fixes): no run is going, more than
@@ -417,21 +424,20 @@ class ProblemFixes:
         except Exception as error:
             run["state"] = "failed"
             run["error"] = f"{type(error).__name__}: {error}"
-        # Seraph's VM stops however the run ended.
+        # Its desktop goes back however the run ended, and what it left going there ends.
         try:
-            record = self.vms.get(FIX_VM)
-            if record.status == "running":
-                record.stop()
-        except Exception as error:
-            if run["error"] == "" and not isinstance(error, VMsError):
-                run["error"] = f"Seraph's VM didn't stop: {error}"
+            if run.get("vm"):
+                self.vms.get(run["vm"]).desktop_vm(run["desktop"]).kill_tagged("seraph-fix-all")
+        except Exception:
+            pass
+        self.queue.leave_all(FIX_HOLDER)
         with self.lock:
             run["ended_at"] = datetime.now(UTC).isoformat()
             self.save()
 
     def go_on(self, run: dict) -> None:
-        """A run the restart cut off while Claude Code worked (__init__), in a thread: Claude Code went on in Seraph's VM
-        by itself, so the run goes on from there (finish) and ends as run() ends it."""
+        """A run the restart cut off while Claude Code worked (__init__), in a thread: Claude Code went on in the VM by
+        itself, so the run goes on from there (finish) and ends as run() ends it."""
         given = run["problems"]
         open_problems = [item for item in self.problems.list() if item["id"] in given]
         try:
@@ -444,57 +450,55 @@ class ProblemFixes:
         except Exception as error:
             run["state"] = "failed"
             run["error"] = f"{type(error).__name__}: {error}"
-        # Seraph's VM stops however the run ended.
+        # Its desktop goes back however the run ended, and what it left going there ends.
         try:
-            record = self.vms.get(FIX_VM)
-            if record.status == "running":
-                record.stop()
-        except Exception as error:
-            if run["error"] == "" and not isinstance(error, VMsError):
-                run["error"] = f"Seraph's VM didn't stop: {error}"
+            if run.get("vm"):
+                self.vms.get(run["vm"]).desktop_vm(run["desktop"]).kill_tagged("seraph-fix-all")
+        except Exception:
+            pass
+        self.queue.leave_all(FIX_HOLDER)
         with self.lock:
             run["ended_at"] = datetime.now(UTC).isoformat()
             self.save()
 
-    def start_vm(self):
-        """Seraph's own VM (FIX_VM), running: made the first time, made again when making it failed, started when it is
-        stopped. FixError says why not."""
-        record = None
+    def take_desktop(self, run: dict):
+        """A desktop for the run, held as FIX_HOLDER in a VM's queue like an agent's: in a running VM that takes agents,
+        the first with a desktop free, else in the first one's line, where a desktop is added for it while there is room
+        (Agents.watch_room), for VM_SECONDS at most. Puts the VM and the desktop in run, and returns the VM's record and
+        the desktop. FixError says why not."""
+        # One a run before left behind (the restart cut it off) goes back first.
+        self.queue.leave_all(FIX_HOLDER)
+        names = []
+        chosen = None
+        for record in self.vms.list():
+            if record.status != "running" or record.graceful_shutdown or record.suspended or record.name in self.queue.full:
+                continue
+            names.append(record.name)
+            free = [number for number, line in record.desktops.items() if line["holder"] is None]
+            if free and chosen is None:
+                chosen = record.name
+        if not names:
+            raise FixError("No VM is running that takes work: start one on the VMs page.")
+        if chosen is None:
+            chosen = names[0]
         try:
-            record = self.vms.get(FIX_VM)
-        except VMsError:
-            pass
-        # Being made, started or stopped: it settles first.
+            self.queue.join(chosen, FIX_HOLDER)
+            record = self.vms.get(chosen)
+        except (ValueError, VMsError) as error:
+            raise FixError(f"Couldn't get a desktop of {chosen}: {error}")
         waited = 0
-        while record is not None and record.status not in ["running", "stopped", "failed", "missing"] and waited < VM_SECONDS:
+        while record.holding(FIX_HOLDER) is None and waited < VM_SECONDS:
             time.sleep(5)
             waited += 5
-        if record is not None and record.status in ["failed", "missing"]:
-            try:
-                self.vms.delete(FIX_VM)
-            except VMsError as error:
-                raise FixError(f"Couldn't delete the broken VM {FIX_VM} to make it again: {error}")
-            record = None
-        if record is None:
-            if self.images.default == "":
-                raise FixError(f"There is no default image to make the VM {FIX_VM} from: pick one in VMs, Images.")
-            try:
-                record = self.vms.create(FIX_VM, self.images.default, CPUS_DEFAULT, MEMORY_GB_DEFAULT, DISK_GB_DEFAULT, 1)
-            except VMsError as error:
-                raise FixError(f"Couldn't make the VM {FIX_VM}: {error}")
-            waited = 0
-            while record.status == "creating" and waited < VM_SECONDS:
-                time.sleep(5)
-                waited += 5
-            if record.status != "running":
-                raise FixError(f"Couldn't make the VM {FIX_VM}: {record.error or record.status}")
-            return record
-        if record.status != "running":
-            try:
-                record.start()
-            except Exception as error:
-                raise FixError(f"Couldn't start the VM {FIX_VM}: {error}")
-        return record
+        desktop = record.holding(FIX_HOLDER)
+        if desktop is None:
+            self.queue.leave_all(FIX_HOLDER)
+            raise FixError(f"No desktop of {chosen} came free in {VM_SECONDS // 60} minutes.")
+        with self.lock:
+            run["vm"] = chosen
+            run["desktop"] = desktop
+            self.save()
+        return record, desktop
 
     def fix(self, run: dict, open_problems: list[dict]) -> None:
         """Steps 1 to 5 of a run (module docstring), filling run in. FixError says which step failed and why."""
@@ -508,7 +512,7 @@ class ProblemFixes:
         if token == "":
             token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
         if open_problems and token == "":
-            raise FixError("Claude Code in Seraph's VM has no login: add a Claude token in Settings → Secrets.")
+            raise FixError("Claude Code in the VM has no login: add a Claude token in Settings → Secrets.")
         # git acts as you on github.com (the token goes in an environment variable, never in a command line or a file).
         basic = base64.b64encode(f"x-access-token:{account['token']}".encode()).decode()
         git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1"}
@@ -543,7 +547,7 @@ class ProblemFixes:
             run["base"] = base
             self.save()
 
-        # 2. Claude Code fixes them, in Seraph's VM.
+        # 2. Claude Code fixes them, on a desktop of one of the VMs.
         if open_problems:
             # What goes to the VM: the clone as a bundle, the data copy, and your memory of this repo (Claude Code's, from
             # your sessions in a github_searcher folder: the newest).
@@ -564,22 +568,22 @@ class ProblemFixes:
             if memories:
                 subprocess.run(["tar", "-czf", str(VM_FILES_DIR / "seraph-memory.tar.gz"), "-C", str(memories[-1].parent), "."], capture_output=True, timeout=STEP_SECONDS)
 
-            record = self.start_vm()
-            vm = record.vm
+            record, desktop = self.take_desktop(run)
+            vm = record.desktop_vm(desktop)
             vm.exec_root("rm -f /tmp/seraph.bundle /tmp/seraph-data.tar.gz /tmp/seraph-memory.tar.gz", timeout=60)
             for file in VM_FILES_DIR.iterdir():
                 done = subprocess.run(["incus", "file", "push", str(file), f"{record.incus_name}/tmp/{file.name}", "--mode", "0644"], capture_output=True, stdin=subprocess.DEVNULL, text=True, timeout=STEP_SECONDS)
                 if done.returncode != 0:
-                    raise FixError(f"Couldn't put {file.name} in the VM {FIX_VM}.", done.stdout + done.stderr)
+                    raise FixError(f"Couldn't put {file.name} in the VM {record.name}.", done.stdout + done.stderr)
             name = account.get("name") or account["login"]
             email = f"{account['id']}+{account['login']}@users.noreply.github.com"
             done = vm.exec(f"name={shlex.quote(name)}; email={shlex.quote(email)}; " + SET_UP, timeout=STEP_SECONDS)
             if done.returncode != 0:
-                raise FixError(f"Couldn't set the clone up in the VM {FIX_VM}.", done.stdout + done.stderr)
-            vm.exec("cat > ~/seraph/.env", timeout=60, input=env_text)
-            vm.exec("cat > ~/fix/show.py", timeout=60, input=SHOW)
+                raise FixError(f"Couldn't set the clone up in the VM {record.name}.", done.stdout + done.stderr)
+            vm.exec("cat > ~/fix-all/seraph/.env", timeout=60, input=env_text)
+            vm.exec("cat > ~/fix-all/run/show.py", timeout=60, input=SHOW)
             # The terminal on the desktop that shows the run. A desktop that can't show it changes nothing.
-            show = "(" + DESKTOP_ENV + "gnome-terminal --title 'Fix all' -- bash -c 'tail -n +1 -F ~/fix/claude.jsonl 2> /dev/null | python3 ~/fix/show.py') > /dev/null 2>&1 < /dev/null &"
+            show = "(" + DESKTOP_ENV + "gnome-terminal --title 'Fix all' -- bash -c 'tail -n +1 -F ~/fix-all/run/claude.jsonl 2> /dev/null | python3 ~/fix-all/run/show.py') > /dev/null 2>&1 < /dev/null &"
             vm.exec(show, timeout=60)
 
             lines = [PROMPT.format(locked=", ".join(LOCKED), tries=MAX_TRIES)]
@@ -588,14 +592,14 @@ class ProblemFixes:
             variables = f"model={shlex.quote(MODELS['fix_problems'])}; side_model={shlex.quote(SIDE_MODEL)}; schema={shlex.quote(json.dumps(ANSWER))}; "
             done = vm.exec(variables + RUN, timeout=STEP_SECONDS, input=token + "\n" + "\n".join(lines))
             if done.returncode != 0:
-                raise FixError(f"Couldn't start Claude Code in the VM {FIX_VM}.", done.stdout + done.stderr)
+                raise FixError(f"Couldn't start Claude Code in the VM {record.name}.", done.stdout + done.stderr)
             with self.lock:
                 run["claude_at"] = datetime.now(UTC).isoformat()
                 self.save()
         self.finish(run, open_problems)
 
     def finish(self, run: dict, open_problems: list[dict]) -> None:
-        """The rest of a run from when Claude Code started in Seraph's VM (fix): waits for it to end, takes its answer and
+        """The rest of a run from when Claude Code started in the VM (fix): waits for it to end, takes its answer and
         its commits, and does steps 3 to 5. Also how a run the restart cut off goes on (go_on). FixError says which step
         failed and why."""
         account = self.github_account.load()
@@ -627,8 +631,8 @@ class ProblemFixes:
         answer = {"fixed": [], "not_fixed": []}
         left = ""
         if open_problems:
-            record = self.vms.get(FIX_VM)
-            vm = record.vm
+            record = self.vms.get(run["vm"])
+            vm = record.desktop_vm(run["desktop"])
             started = datetime.fromisoformat(run["claude_at"])
             check = f"if pgrep -f -- {shlex.quote(' seraph-fix-all$')} > /dev/null; then echo running; fi"
             ended = False
@@ -644,11 +648,11 @@ class ProblemFixes:
                 vm.kill_tagged("seraph-fix-all")
                 stopped = f"Stopped after {CLAUDE_SECONDS // 3600} hours. "
             exit_code = None
-            written = vm.exec("cat ~/fix/exit", timeout=60).stdout.strip()
+            written = vm.exec("cat ~/fix-all/run/exit", timeout=60).stdout.strip()
             if written.isdigit():
                 exit_code = int(written)
             result = {}
-            for line in vm.exec("tail -n 20 ~/fix/claude.jsonl", timeout=60).stdout.splitlines():
+            for line in vm.exec("tail -n 20 ~/fix-all/run/claude.jsonl", timeout=60).stdout.splitlines():
                 # A line cut off when Claude Code was stopped isn't one.
                 try:
                     event = json.loads(line)
@@ -672,24 +676,24 @@ class ProblemFixes:
                 steps = [{"step": each["step"], "ids": [one for one in each["ids"] if one in given]} for each in answer.get("next_steps", [])]
                 run["next_steps"] = [each for each in steps if each["ids"]]
             else:
-                errors = vm.exec("tail -c 3000 ~/fix/claude.err", timeout=60).stdout
+                errors = vm.exec("tail -c 3000 ~/fix-all/run/claude.err", timeout=60).stdout
                 run["error"] = "Claude Code failed, so its fixes were dropped."
                 run["output"] = (stopped + errors + str(result.get("result") or ""))[-OUTPUT_CHARS:]
 
             # Its commits come back as a git bundle, from base; what it left uncommitted is listed.
             script = (
-                f"cd ~/seraph && git status --porcelain && git branch -f fixes HEAD && "
-                f"if [ \"$(git rev-list --count {base}..fixes)\" != 0 ]; then git bundle create -q ~/fix/fixes.bundle {base}..fixes; fi"
+                f"cd ~/fix-all/seraph && git status --porcelain && git branch -f fixes HEAD && "
+                f"if [ \"$(git rev-list --count {base}..fixes)\" != 0 ]; then git bundle create -q ~/fix-all/run/fixes.bundle {base}..fixes; fi"
             )
             done = vm.exec(script, timeout=STEP_SECONDS)
             left = done.stdout.strip()
             if fixes_ok and done.returncode != 0:
                 fixes_ok = False
-                run["error"] = f"Couldn't get the fixes out of the VM {FIX_VM}, so they were dropped."
+                run["error"] = f"Couldn't get the fixes out of the VM {record.name}, so they were dropped."
                 run["output"] = (done.stdout + done.stderr)[-OUTPUT_CHARS:]
             home = vm.exec("echo $HOME", timeout=60).stdout.strip()
             bundle = VM_FILES_DIR / "fixes.bundle"
-            pulled = subprocess.run(["incus", "file", "pull", f"{record.incus_name}{home}/fix/fixes.bundle", str(bundle)], capture_output=True, stdin=subprocess.DEVNULL, timeout=STEP_SECONDS)
+            pulled = subprocess.run(["incus", "file", "pull", f"{record.incus_name}{home}/fix-all/run/fixes.bundle", str(bundle)], capture_output=True, stdin=subprocess.DEVNULL, timeout=STEP_SECONDS)
             if fixes_ok and pulled.returncode == 0:
                 subprocess.run(["git", "fetch", "-q", str(bundle), "fixes"], cwd=FIX_DIR, capture_output=True, timeout=STEP_SECONDS)
                 done = subprocess.run(["git", "merge", "--ff-only", "FETCH_HEAD"], cwd=FIX_DIR, capture_output=True, text=True, timeout=STEP_SECONDS)
@@ -851,13 +855,13 @@ class ProblemFixes:
 if __name__ == "__main__":
     from github_searcher.github_account import GithubAccount
     from github_searcher.problems import Problems
-    from sandbox.images import Images
+    from sandbox.vm_queue import VMQueue
     from sandbox.vms import VMs
 
     class NoUpdates:
         asked = False
 
     vms = VMs()
-    fixes = ProblemFixes(Problems(), GithubAccount(None), NoUpdates(), vms, Images(vms))
+    fixes = ProblemFixes(Problems(), GithubAccount(None), NoUpdates(), vms, VMQueue(vms))
     fixes.run()
     print(json.dumps(fixes.status()["runs"][0], indent=2))
