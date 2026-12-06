@@ -24,7 +24,7 @@ import pytest
 from github_searcher import inbox as inbox_module
 from github_searcher import jobs as jobs_module
 from github_searcher.agent import work_tools
-from github_searcher.agent.work_tools import AI_NOTE, EMOJI, WorkTools
+from github_searcher.agent.work_tools import AI_NOTE, EMOJI, GUIDE_VERSION, WorkTools
 from github_searcher.inbox import Inbox
 from github_searcher.jobs import Jobs
 from github_searcher.projects import TITLE
@@ -186,8 +186,16 @@ def agents(tmp_path, monkeypatch):
 
 @pytest.fixture
 def tools(agents):
-    """agent-1's work tools. It read owner/proj's rules and merged PRs, and vm1 is its target."""
-    record = {"id": "agent-1", "name": "agent-1", "target_vm": "vm1", "guides_read": ["owner/proj"], "pr_examples_read": ["owner/proj"]}
+    """agent-1's work tools. It read owner/proj's rules (as contributing_guide shows them now) and merged PRs, and vm1 is
+    its target."""
+    record = {
+        "id": "agent-1",
+        "name": "agent-1",
+        "target_vm": "vm1",
+        "guides_read": ["owner/proj"],
+        "guides_version": GUIDE_VERSION,
+        "pr_examples_read": ["owner/proj"],
+    }
     return WorkTools(agents, record)
 
 
