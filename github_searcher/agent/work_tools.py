@@ -122,9 +122,10 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
 - Tests: run_tests runs the project's tests in the VM on the agent's change (after), live in a terminal window on the
   VM's desktop for the user. The project's main branch is trusted to pass: they run on the unchanged code (before) only
   as a last resort, when the after run fails in ways the agent can't cleanly tell from its change.
-  Two scopes: focused, the basic checks (the tests that cover the change, when the rules ask for no
-  more), and full, the project's official checks (what its rules ask to run before a PR), run however
-  long they take (up to TEST_TIMEOUT). It refuses until the agent read the rules (contributing_guide).
+  Two scopes: focused, what validates the change (the tests that cover it, and the linters and type checks on the
+  files it touches): what agents run; the project's CI runs the whole suite on the PR. And full, the project's
+  official checks (what its rules ask to run before a PR), only when the user asks for them (up to TEST_TIMEOUT).
+  It refuses until the agent read the rules (contributing_guide).
   The suite is a run (sandbox/agent/long_runs.py): run_tests waits for it up to long_runs.FOREGROUND_SECONDS, then
   it goes on in the background (background: true starts it that way). The agent can work on, or end its turn and
   sleep: it keeps its desktop (agents.py). When it ends, finish_tests keeps the
@@ -208,26 +209,26 @@ OUTPUT_LIMIT = 20_000
 TAIL_LINES = 20
 TAIL_CHARS = 2000
 # A test run may take this long; then it is stopped and counts as failed. Long on purpose: the project's official
-# checks are run however long they take.
+# checks (scope full, when the user asks) are run however long they take.
 TEST_TIMEOUT = long_runs.RUN_LIMIT_SECONDS
 # How long ago read_issue may have read an issue or PR for a comment on it, for taking it (a fix_issue job going past
 # understand), or for closing it: newer comments, PRs and checks may have come since.
 READ_SECONDS = 60 * 60
-# What a test run covers: focused, the basic checks (the tests that cover the change: the default), or full, the
-# project's official checks (what its rules ask to run before a PR, e.g. the whole suite and its lint script).
+# What a test run covers: focused, what validates the change (the tests that cover it, and the linters and type checks
+# on the files it touches: what agents run, as the project's CI runs the whole suite on the PR), or full, the project's
+# official checks (what its rules ask to run before a PR, e.g. the whole suite and its lint script), when the user asks.
 TEST_SCOPES = ["full", "focused"]
 # The evidence each test run adds, the same for its before and after, so the Inbox pairs them.
 TESTS_TOPICS = {"full": "full test suite", "focused": "tests that cover the change"}
 TESTS_CONTEXTS = {
     "full": (
-        "The project's official automatic checks, all it asks contributors to run before a pull request, run once on the "
-        "code as it was and once with the change. Both must pass: the first shows the checks work in the VM, the second "
-        "that the change broke nothing they check."
+        "The project's official automatic checks, all it asks contributors to run before a pull request, run with the "
+        "change. Passing shows the change broke nothing they check."
     ),
     "focused": (
         "The project's own automatic checks for the part the change touches (not all of them, only the ones that matter "
-        "for this change), run once on the code as it was and once with the change. Both must pass: the first shows the "
-        "checks work in the VM, the second that the change broke nothing they check."
+        "for this change), run with the change. Passing shows the change broke nothing they check there; the project's "
+        "own CI runs the rest on the pull request."
     ),
 }
 # The overview is for a user who doesn't know the project: short, plain words. These caps keep it that way.
@@ -391,10 +392,11 @@ class WorkTools:
                 "run_tests",
                 "Run the project's tests in the VM for one of your fix jobs (only while you hold the VM), and keep the result on "
                 "the job and as evidence. Read the project's rules first (contributing_guide), and before an after run the rules "
-                "and CI checks that cover the files you changed (contributing_guide with paths: refused until then). scope: full (the project's official "
-                "checks: what its rules ask to run before a PR, as one command, e.g. `pytest -n 2 && ruff check .`, however long "
-                "they take) or focused (the basic checks, when the rules ask for no more: the test files and folders that cover "
-                "the code you change, e.g. `pytest tests/test_parser.py tests/cli/`). command: what runs them "
+                "and CI checks that cover the files you changed (contributing_guide with paths: refused until then). scope: focused (what "
+                "validates your change: the test files and folders that cover the code you change, plus the linters and type "
+                "checks on the files you touched, e.g. `pytest tests/test_parser.py tests/cli/ && ruff check src/parser.py`; "
+                "the project's CI runs the whole suite on the PR) or full (the project's official checks, what its rules ask "
+                "to run before a PR, as one command: only when the user asks for them). command: what runs them "
                 "(setup belongs in bash before, not here). "
                 "path: the repo folder (e.g. ~/click); base: what you branch from (e.g. origin/main). when: after (on your "
                 "finished change; it has to pass before draft_pr), or before (on the unchanged code, the folder not differing "
@@ -736,7 +738,8 @@ class WorkTools:
                 "The project's rules for contributors, wherever they are, in full: every CONTRIBUTING file (any folder), "
                 "developer guides in its docs, its PR template, AGENTS.md and the like, and the guides its README and those "
                 "files link to, in the repo or on the project's website. Read all of it before you set up, and follow every "
-                "rule (setup, what to run before a PR and how, commit and PR style), however long its checks take. name: "
+                "rule (setup, commit and PR style, the tools it asks you to run); of the tests it asks for before a PR, run what "
+                "validates your change, as the project's CI runs the whole suite on the PR. name: "
                 "owner/name. A long guide comes in parts: the answer says how many, and part (1, 2, ...) reads each one; "
                 "without part, each call gives the next part. "
                 "run_tests and draft_pr refuse until you read it, to the last part, for the job's repo; that stays read "
@@ -2829,8 +2832,9 @@ class WorkTools:
             return {"content": [{"type": "text", "text": text}], "is_error": True}
 
         lines = [
-            f"The rules for contributors to {name}: {len(documents)} documents. Follow every rule in them, however long the "
-            "checks they ask for take."
+            f"The rules for contributors to {name}: {len(documents)} documents. Follow every rule in them. Of the tests they "
+            "ask for before a PR, run what validates your change (the tests that cover it, and the linters and type checks "
+            "on the files you touched): the project's CI runs the whole suite on the PR."
         ]
         if len(parts) > 1:
             lines[0] += f" They come in {len(parts)} parts; this is part {part}."
