@@ -3,7 +3,7 @@ and put() keep the secrets in AWS Secrets Manager.
 
 AWS is a fake Secrets Manager kept in memory, and the system keyring is a fake secret-tool: nothing here reaches AWS
 or the real keyring. The data folder is in pytest's temporary folder, never the real one. The module's SETTINGS,
-CLIENT and VALUES start as on a computer that keeps its secrets itself, and go back after every test."""
+CLIENT, VALUES and CLAUDE_SETTINGS start as on a computer that keeps its secrets itself, and go back after every test."""
 
 import json
 import os
@@ -99,6 +99,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(secret_vault, "SETTINGS", None)
     monkeypatch.setattr(secret_vault, "CLIENT", None)
     monkeypatch.setattr(secret_vault, "VALUES", dict(SECRETS))
+    # The one Claude token set is in use, as use_claude() puts it at import.
+    monkeypatch.setattr(secret_vault, "CLAUDE_PATH", data / "claude_tokens.json")
+    monkeypatch.setattr(secret_vault, "CLAUDE_SETTINGS", {"in_use": "CLAUDE_CODE_OAUTH_TOKEN", "names": {}, "limits": {}, "limited_at": {}})
     (data / "secrets.json").write_text(json.dumps(SECRETS))
     (data / "github_account.json").write_text(json.dumps(ACCOUNT))
     (data / "github_app.json").write_text(json.dumps(APP))
@@ -156,6 +159,7 @@ def test_status_on_this_computer_shows_the_tokens_and_what_is_on_disk():
             {"name": "CLAUDE_CODE_OAUTH_TOKEN", "end": "aude"},
         ],
         "on_disk": ["GITHUB_TOKEN", "GITHUB_TOKEN_2", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_SIGN_IN_TOKEN", "GITHUB_APP_CLIENT_SECRET"],
+        "claude": {"in_use": "CLAUDE_CODE_OAUTH_TOKEN", "names": {}, "limits": {}, "limited_at": {}},
     }
 
 
