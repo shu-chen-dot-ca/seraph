@@ -30,6 +30,7 @@ from backend.issues_api import auto_remove_issues
 from backend.shared import agents, explore, github_account, issues, jobs, pr_tracking, repo_signals, repos
 from github_searcher.github_account import SendError
 from github_searcher.repo_signals import NEWCOMER_VERSION, NON_LATIN_SHARE, POLICY_VERSION
+from github_searcher.repo_strategy import BAR, MATTER_BAR
 from github_searcher.search import count_contributors, get_readme, get_repo_totals, get_repository
 from github_searcher.token_balancer import BALANCER
 
@@ -428,6 +429,20 @@ async def keep_signals() -> None:
         target = {name.lower(): name for name in repos.target()}
         merged = [pr["repo"].lower() for pr in pr_tracking.summary()["items"] if pr["relation"] == "author" and pr["state"] == "merged"]
         history = [pr["repo"].lower() for pr in pr_tracking.summary()["items"] if pr["relation"] == "author"]
+        # Closed too often by its maintainers: of our PRs there that are settled, the merged share is under the bar the
+        # repo strategy takes a kind of issue at (BAR; MATTER_BAR in Prioritized). Only closes by someone else count, not
+        # our own (closed_by == author). User 12-02 after odin-lang/Odin#8723 (1 merged, then 1 closed by a maintainer):
+        # "i dont want to be closed too often by human maintainer". Not for Target: a close there has its own rule.
+        prioritized = [name.lower() for name in repos.prioritized()]
+        merged_count = {}
+        closed_count = {}
+        for pr in pr_tracking.summary()["items"]:
+            if pr["relation"] != "author":
+                continue
+            if pr["state"] == "merged":
+                merged_count[pr["repo"].lower()] = merged_count.get(pr["repo"].lower(), 0) + 1
+            if pr["state"] == "closed" and pr.get("closed_by") is not None and pr["closed_by"] != pr["author"]:
+                closed_count[pr["repo"].lower()] = closed_count.get(pr["repo"].lower(), 0) + 1
         known = repo_signals.all()
         gone = []
         for name in repos.removed():
@@ -443,6 +458,14 @@ async def keep_signals() -> None:
                 why = "its AI policy says no AI"
             elif verdict.get("verdict") == "closed" and verdict.get("version") == NEWCOMER_VERSION and name.lower() not in merged:
                 why = f"its rules say it takes no outside PRs ({verdict['reason']})"
+            closed = closed_count.get(name.lower(), 0)
+            if why == "" and closed > 0 and name.lower() not in target:
+                bar = BAR
+                if name.lower() in prioritized:
+                    bar = MATTER_BAR
+                settled = merged_count.get(name.lower(), 0) + closed
+                if merged_count.get(name.lower(), 0) / settled < bar:
+                    why = f"its maintainers closed {closed} of our {settled} settled PRs there"
             if why == "":
                 try:
                     repo = await asyncio.to_thread(get_repository, name.split("/")[0], name.split("/")[1])
