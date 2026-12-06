@@ -5,7 +5,7 @@ the Dashboard opens its page in a dialog, App.tsx), Halt, Shutdown or Start, and
 from (its name now, as images can be renamed).
 - Halt (no color: outlined, like a plain button) stops agents new to the VM from getting a desktop (the ones on it go on; record.suspended in the backend). The
   button then says Halting while anyone still holds a desktop or a run still goes, and Halted once nothing does, both
-  solid gray. Clicking either takes the halt off. Not on Seraph's own VM (FIX_VM): no agent gets it anyway.
+  solid gray. Clicking either takes the halt off.
 - Shutdown (red) while it runs, Start (green) while it's off or failed; each spins while it goes.
 The others solid with white text; all the size of New VM (Dashboard.tsx), like the app's other buttons.
 Under it a row of cards, all the same size, side by side (the row scrolls sideways when the page is narrow):
@@ -27,8 +27,6 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { api, useLive } from "@/live";
 import { cn } from "@/lib/utils";
 
-// Seraph's own VM (sandbox/vms.py FIX_VM).
-const FIX_VM = "seraph";
 const SAMPLES = 60;
 // The internet chart never scales below this, so an idle VM's few packets don't look like a busy line.
 const INTERNET_CHART_MIN = 100_000;
@@ -149,12 +147,12 @@ export default function VMList() {
               <a href={page} className="truncate font-medium hover:underline">
                 {vm.name}
               </a>
-              {vm.name !== FIX_VM && !vm.suspended && (
+              {!vm.suspended && (
                 <Button variant="outline" size="sm" disabled={halting === vm.name} onClick={() => setHalted(vm.name, true)}>
                   {halting === vm.name ? <Loader2 className="animate-spin" /> : <Pause />} Halt
                 </Button>
               )}
-              {vm.name !== FIX_VM && vm.suspended && (
+              {vm.suspended && (
                 <Button
                   size="sm"
                   className="bg-neutral-500 text-white shadow-none hover:bg-neutral-500/90 hover:shadow-none"
