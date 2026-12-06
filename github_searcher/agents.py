@@ -196,7 +196,7 @@ from github_searcher.claude_models import BIG_REPO_MODEL, BIG_REPO_STARS, MODELS
 from sandbox.agent import long_runs
 from sandbox.agent.tools import ComputerTools
 from sandbox.images import load_inventory
-from sandbox.vms import FIX_VM, INCUS_DIR, VMsError
+from sandbox.vms import INCUS_DIR, VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # override: the backend reloads itself on code changes, and .env changes should apply then too.
@@ -1180,10 +1180,8 @@ class Agents:
             raise ValueError(f"{agent.name} holds {queued_vm}; change its target VM after it releases it")
         if place is not None:
             raise ValueError(f"{agent.name} waits for {queued_vm}; change its target VM after it leaves the queue")
-        if vm_name == FIX_VM:
-            raise ValueError(f"{FIX_VM} is Seraph's own VM, for fixing the app: pick another VM.")
-        # Every name, so an agent that guessed one (choose_vm) can pick a real one. Not Seraph's own VM: no agent gets it.
-        names = [vm_record.name for vm_record in self.vms.list() if vm_record.name != FIX_VM]
+        # Every name, so an agent that guessed one (choose_vm) can pick a real one.
+        names = [vm_record.name for vm_record in self.vms.list()]
         if vm_name is not None and vm_name not in names:
             raise ValueError(f"No VM named {vm_name}. The VMs are: {', '.join(names) or 'none'}.")
         for vm_record in self.vms.list():
@@ -1236,8 +1234,6 @@ class Agents:
         issue = matches[0]
         if vm_name is not None and vm_name not in [vm_record.name for vm_record in self.vms.list()]:
             raise ValueError(f"No VM named {vm_name}")
-        if vm_name == FIX_VM:
-            raise ValueError(f"{FIX_VM} is Seraph's own VM, for fixing the app: pick another VM.")
         if agent_id is None:
             agent_id = self.create()["id"]
         if agent_id not in self.agents:
@@ -2049,7 +2045,7 @@ class Agents:
             # Waiting for a VM because none took agents (waiting_for_vm): woken once one does.
             takes = []
             for vm_record in self.vms.list():
-                if vm_record.name != FIX_VM and vm_record.status == "running" and not vm_record.graceful_shutdown and not vm_record.suspended:
+                if vm_record.status == "running" and not vm_record.graceful_shutdown and not vm_record.suspended:
                     takes.append(vm_record.name)
             for agent_id in list(self.waiting_for_vm):
                 if not takes:
@@ -2157,7 +2153,7 @@ class Agents:
             await asyncio.sleep(DESKTOP_CHECK_SECONDS)
             seen = set()
             for vm_record in self.vms.list():
-                if vm_record.status != "running" or vm_record.name == FIX_VM or vm_record.graceful_shutdown or vm_record.queue:
+                if vm_record.status != "running" or vm_record.graceful_shutdown or vm_record.queue:
                     continue
                 runs = [run.get("desktop", 1) for run in vm_record.runs]
                 # The VM keeps one desktop: the lowest, when none is in use.
@@ -2203,7 +2199,7 @@ class Agents:
                     # isn't woken just to end its turn.
                     takes = []
                     for each in self.vms.list():
-                        if each.name != FIX_VM and each.status == "running" and not each.graceful_shutdown and not each.suspended:
+                        if each.status == "running" and not each.graceful_shutdown and not each.suspended:
                             takes.append(each.name)
                     if not takes:
                         self.waiting_for_vm.add(agent_id)
@@ -2384,7 +2380,7 @@ class Agents:
                     other = None
                     for each in self.vms.list():
                         free = [number for number, line in each.desktops.items() if line["holder"] is None]
-                        if each.name == FIX_VM or each.name == vm_record.name or each.graceful_shutdown or each.suspended:
+                        if each.name == vm_record.name or each.graceful_shutdown or each.suspended:
                             continue
                         if other is None and each.status == "running" and each.name not in self.queue.full and not each.queue and free:
                             other = each
@@ -2447,8 +2443,7 @@ class Agents:
                     keep.add(pr["repo"].split("/")[-1].lower())
 
             for vm_record in self.vms.list():
-                # Seraph's own VM holds the app's own clone, which no job names.
-                if vm_record.status != "running" or vm_record.name == FIX_VM:
+                if vm_record.status != "running":
                     continue
                 busy = set()
                 for number, line in vm_record.desktops.items():

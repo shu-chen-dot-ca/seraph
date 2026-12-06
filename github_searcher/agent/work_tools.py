@@ -186,7 +186,7 @@ from sandbox.agent.computer_use import Computer, ComputerError
 from sandbox.agent.tools import HIDE_MIN_LENGTH
 from sandbox.file_transfer import FileTransferError, to_vm
 from sandbox.images import load_inventory
-from sandbox.vms import FIX_VM, VMsError
+from sandbox.vms import VMsError
 
 # The job statuses an agent may set. "queued" and "waiting_on_user" are set by the app.
 AGENT_STATUSES = ["working", "done", "cancelled"]
@@ -4010,9 +4010,6 @@ class WorkTools:
         repo = (args.get("repo") or "").strip().lower()
         vms = []
         for vm_record in self.agents.vms.list():
-            # Seraph's own VM is for fixing the app: no agent gets it.
-            if vm_record.name == FIX_VM:
-                continue
             desktops = []
             for number, line in vm_record.desktops.items():
                 holder = line["holder"]
@@ -4120,7 +4117,7 @@ class WorkTools:
         queued_vm, place = self.agents.queue.place(self.agent_id)
         takes = []
         for each in self.agents.vms.list():
-            if each.name != FIX_VM and each.status == "running" and not each.graceful_shutdown and not each.suspended:
+            if each.status == "running" and not each.graceful_shutdown and not each.suspended:
                 takes.append(each.name)
         if place is None and not takes:
             self.agents.waiting_for_vm.add(self.agent_id)
@@ -4174,7 +4171,7 @@ class WorkTools:
         if wanted is None and place is None and why and not set_up:
             for each in self.agents.vms.list():
                 free = [number for number, line in each.desktops.items() if line["holder"] is None]
-                if each.name == FIX_VM or each.name == vm_name or each.graceful_shutdown or each.suspended:
+                if each.name == vm_name or each.graceful_shutdown or each.suspended:
                     continue
                 if other is None and each.status == "running" and each.name not in self.agents.queue.full and not each.queue and free:
                     other = each
@@ -4202,7 +4199,7 @@ class WorkTools:
         free = [number for number, line in vm_record.desktops.items() if line["holder"] is None]
         lacking = wanted not in vm_record.desktops if wanted is not None else not free
         add = lacking and not vm_record.queue and queued_vm is None
-        add = add and vm_name != FIX_VM and vm_name not in self.agents.queue.full and not vm_record.graceful_shutdown and not vm_record.suspended
+        add = add and vm_name not in self.agents.queue.full and not vm_record.graceful_shutdown and not vm_record.suspended
         if add and len(vm_record.desktops) < vm_record.max_desktops:
             try:
                 await asyncio.to_thread(vm_record.add_desktop, self.agents.queue.lock, wanted)
