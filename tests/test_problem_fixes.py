@@ -16,8 +16,8 @@ import httpx
 import pytest
 
 from github_searcher import problem_fixes
-from github_searcher.problem_fixes import ANSWER, FAILED_WAIT_HOURS, FIX_AT, LOCKED, MAX_TRIES, PROMPT, PUSH, FixError, ProblemFixes
-from sandbox.vms import FIX_VM, VMsError
+from github_searcher.problem_fixes import ANSWER, FAILED_WAIT_HOURS, FIX_AT, FIX_HOLDER, LOCKED, MAX_TRIES, PROMPT, PUSH, FixError, ProblemFixes
+from sandbox.vms import VMsError
 
 
 class FakeProblems:
@@ -38,20 +38,21 @@ class FakeUpdates:
 
 
 class FakeVMs:
-    """No VM at all; the ones asked to stop are kept in stopped."""
-
-    def __init__(self):
-        self.stopped = []
+    """No VM at all."""
 
     def get(self, name):
         raise VMsError(f"There is no VM {name}")
 
-    def stop_in_background(self, name):
-        self.stopped.append(name)
 
+class FakeQueue:
+    """The VMs' queue: who left every line (and gave back what it held) is kept in left."""
 
-class FakeImages:
-    default = "dev-vm"
+    def __init__(self):
+        self.left = []
+        self.full = {}
+
+    def leave_all(self, holder):
+        self.left.append(holder)
 
 
 @pytest.fixture
@@ -59,21 +60,21 @@ def fixes(tmp_path, monkeypatch):
     """Fix all with no runs yet."""
     monkeypatch.setattr(problem_fixes, "DATA_DIR", tmp_path)
     monkeypatch.setattr(problem_fixes, "SELF_REPO", "owner/seraph")
-    return ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), FakeImages())
+    return ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), FakeQueue())
 
 
-def test_a_run_the_restart_cut_off_is_failed_at_start_and_the_vm_stopped(tmp_path, monkeypatch):
+def test_a_run_the_restart_cut_off_is_failed_at_start_and_its_desktop_goes_back(tmp_path, monkeypatch):
     monkeypatch.setattr(problem_fixes, "DATA_DIR", tmp_path)
     run = {"started_at": "2026-11-15T01:00:00+00:00", "ended_at": None, "state": "running", "error": ""}
     (tmp_path / "problem_fixes.json").write_text(json.dumps({"runs": [run]}))
-    vms = FakeVMs()
+    queue = FakeQueue()
 
-    fixes = ProblemFixes(FakeProblems([]), None, FakeUpdates(), vms, FakeImages())
+    fixes = ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), queue)
 
     assert fixes.data["runs"][0]["state"] == "failed"
     assert fixes.data["runs"][0]["error"] == "Cut off: the app restarted during the run."
     assert fixes.data["runs"][0]["ended_at"] is not None
-    assert vms.stopped == [FIX_VM]
+    assert queue.left == [FIX_HOLDER]
 
 
 def test_a_run_cut_off_while_claude_code_worked_goes_on_and_the_vm_stays_on(tmp_path, monkeypatch):
@@ -88,14 +89,14 @@ def test_a_run_cut_off_while_claude_code_worked_goes_on_and_the_vm_stays_on(tmp_
         called.set()
 
     monkeypatch.setattr(ProblemFixes, "go_on", go_on)
-    vms = FakeVMs()
+    queue = FakeQueue()
 
-    fixes = ProblemFixes(FakeProblems([]), None, FakeUpdates(), vms, FakeImages())
+    fixes = ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), queue)
 
     assert called.wait(5)
     assert went_on == ["2026-11-15T01:05:00+00:00"]
     assert fixes.data["runs"][0]["state"] == "running"
-    assert vms.stopped == []
+    assert queue.left == []
 
 
 def test_a_failed_run_keeps_why_and_the_output(fixes):
@@ -384,7 +385,7 @@ class EndedVM:
 
     def exec(self, command, timeout, input=None):
         stdout = ""
-        if command == "cat ~/fix/exit":
+        if command == "cat ~/fix-all/run/exit":
             stdout = "0\n"
         if command.startswith("tail -n 20 "):
             stdout = json.dumps({"type": "result", "is_error": False, "structured_output": self.answer}) + "\n"
@@ -393,14 +394,18 @@ class EndedVM:
 
 class EndedRecord:
     status = "running"
-    incus_name = "seraph"
+    name = "vm1"
+    incus_name = "sandbox-vm1"
 
     def __init__(self, answer):
         self.vm = EndedVM(answer)
 
+    def desktop_vm(self, desktop):
+        return self.vm
+
 
 class EndedVMs:
-    """Seraph's VM, running, where Claude Code has ended with this answer."""
+    """The VM Fix all works in, running, where Claude Code has ended with this answer."""
 
     def __init__(self, answer):
         self.record = EndedRecord(answer)
@@ -434,7 +439,7 @@ def test_next_steps_keep_only_the_ids_the_run_was_given(fixes, clone, tmp_path, 
     fixes.github_account = FakeAccount()
     fixes.vms = EndedVMs(answer)
     fixes.release = lambda client: None
-    record = {"base": git(clone, "rev-parse", "HEAD"), "claude_at": datetime.now(UTC).isoformat(), "error": "", "output": ""}
+    record = {"base": git(clone, "rev-parse", "HEAD"), "claude_at": datetime.now(UTC).isoformat(), "error": "", "output": "", "vm": "vm1", "desktop": 2}
 
     fixes.finish(record, [item])
 
