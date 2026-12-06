@@ -912,14 +912,15 @@ class Agents:
         self.save(agent)
         self.version += 1
 
-    def set_priority(self, agent_id: str, on: bool) -> None:
+    def set_priority(self, agent_id: str, on: bool, by: str = "the user") -> None:
         """The user gives the agent priority (on) or takes it back. With it, the agent goes first: to the front of the
         VM's waiting line, and for the VM's CPU and memory (watch_runs). Only for an agent with tasks going (an open
-        job, a run or a turn): it ends by itself once they are over (watch_runs)."""
+        job, a run or a turn): it ends by itself once they are over (watch_runs). by: who gave it, for the agent's
+        history (the Issues board gives it to the agent of a new issue in a Prioritized repo: backend/issues_api.py)."""
         agent = self.agents[agent_id]
         if agent.record["priority"] == on:
             return
-        text = "Priority taken back by the user"
+        text = f"Priority taken back by {by}"
         if on:
             open_jobs = [job for job in self.jobs.for_agent(agent_id) if job["status"] in OPEN_STATUSES]
             runs = []
@@ -927,7 +928,7 @@ class Agents:
                 runs += [run for run in vm_record.runs if run["agent"] == agent_id]
             if not open_jobs and not runs and not agent.busy:
                 raise ValueError(f"{agent.name} has no tasks going (no open job, run or turn)")
-            text = "Given priority by the user, until its tasks are over"
+            text = f"Given priority by {by}, until its tasks are over"
         agent.record["priority"] = on
         if on:
             self.queue.prioritized.add(agent_id)
