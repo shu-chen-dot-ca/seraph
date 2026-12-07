@@ -44,7 +44,7 @@ def health() -> dict:
 @router.post("/updates/check")
 def check() -> dict:
     if HOME == "":
-        raise HTTPException(status_code=400, detail="This is the dev copy: updates are for the live copy (deploy/install.sh).")
+        raise HTTPException(status_code=400, detail="This is the dev copy: updates are for the live copy (deploy/setup-server.sh).")
     updates.asked = True
     return {"ok": True}
 

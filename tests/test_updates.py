@@ -46,15 +46,25 @@ class FakeFeed:
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
-    """The live copy's folder: its data/, its .env, and release v0.9.0's folder."""
+def started(monkeypatch):
+    """The environment of each release the check starts (a fake process)."""
+    envs = []
+
+    def popen(command, cwd=None, env=None, stdout=None, stderr=None):
+        envs.append(env)
+        return FakeProcess()
+
+    monkeypatch.setattr(updates.subprocess, "Popen", popen)
+    return envs
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch, started):
+    """The live copy's folder: its data/ and release v0.9.0's folder."""
     (tmp_path / "data").mkdir()
-    (tmp_path / ".env").write_text("BACKEND_PORT=8001\nDATA_DIR=/somewhere/data\n")
     (tmp_path / "releases" / "v0.9.0").mkdir(parents=True)
-    (tmp_path / "releases" / "v0.9.0" / ".env").symlink_to(tmp_path / ".env")
     monkeypatch.setattr(updates, "HOME", str(tmp_path))
-    monkeypatch.setenv("BACKEND_PORT", "8001")
-    monkeypatch.setattr(updates.subprocess, "Popen", lambda *args, **kwargs: FakeProcess())
+    monkeypatch.delenv("BACKEND_PORT", raising=False)
 
     def get(url, timeout=None):
         if url.endswith("/api/health"):
@@ -81,12 +91,14 @@ def test_release_check_reads_a_live_feed_message_over_1_mb(home, monkeypatch):
     assert opened == [{"url": "ws://127.0.0.1:8003/api/live", "open_timeout": 30, "max_size": None}]
 
 
-def test_release_check_puts_the_live_env_back(home, monkeypatch):
+def test_release_check_runs_the_release_on_its_own_data_and_port(home, started, monkeypatch):
     monkeypatch.setattr(updates, "connect", lambda url, **options: FakeFeed())
 
     Updates.check_release(Updates.__new__(Updates), "v0.9.0")
 
-    env = home / "releases" / "v0.9.0" / ".env"
-    assert env.is_symlink()
-    assert env.resolve() == (home / ".env").resolve()
+    env = started[0]
+    assert env["DATA_DIR"] == str(home / "check-data")
+    assert env["BACKEND_PORT"] == "8003"
+    assert env["SANDBOX_VM_PREFIX"] == "check-"
+    assert env["SERAPH_CHECK"] == "1"
     assert not (home / "check-data").exists()
