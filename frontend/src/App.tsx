@@ -1,15 +1,11 @@
 /*
 The whole app: one page, with no header over it (the Dashboard's own bar shows Live or Offline).
 App makes its own buttons, which the Dashboard shows right of its range (appButtons): Restarting… while the app
-restarts on a new release, Update once a newer release is ready (UpdateDialog.tsx), then Sign in while you aren't
-signed in to GitHub (straight to GitHub's sign-in page once sign in is set up, else Settings on its Account section,
-which walks you through setting it up), or, signed in, your GitHub picture and @login, which open Settings on the
-Account section (Account.tsx), where Sign out is. Last, this repo on GitHub (a new tab, so the app stays open), found
+restarts on a new release, Update once a newer release is ready (UpdateDialog.tsx), then Connect GitHub while your
+GitHub account's token isn't set, or your GitHub picture and @login once it is: both open Settings on the Account
+section (Account.tsx), where Connect and Disconnect are. Last, this repo on GitHub (a new tab, so the app stays open), found
 from git's origin remote (vite.config.ts), so no account name is written here; none when it isn't on GitHub. Settings
 (SettingsDialog) also opens from the Dashboard's Settings card.
-
-Back from GitHub's sign-in page, the backend sends the browser to #/?signed_in=<login> or #/?error=<text>: App says
-which in a toast, reloads the account (the "github-account" window event) and takes the query out of the address.
 
 The page lives in the URL hash, so refresh and back/forward work and switching pages never reloads:
   #/ (Dashboard.tsx)
@@ -23,7 +19,6 @@ hash.
 
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 
 import AgentChat from "@/AgentChat";
 import Dashboard from "@/Dashboard";
@@ -61,7 +56,7 @@ export default function App() {
   const [updateOpen, setUpdateOpen] = useState(false);
   // Changes only on a check or an update, so App re-renders seldom for it.
   const updates = useLive("updates");
-  // Who you are signed in to GitHub as, for the header's right. Settings → Account signs you in and out.
+  // Your GitHub account, for the header's right. Settings → Account connects and disconnects it.
   const [account, setAccount] = useState<GithubAccountStatus | null>(null);
 
   useEffect(() => {
@@ -74,38 +69,6 @@ export default function App() {
     window.addEventListener("github-account", load);
     return () => window.removeEventListener("github-account", load);
   }, []);
-
-  // Back from GitHub's sign-in page (the callback in backend/github_account_api.py): what came of it, said once.
-  useEffect(() => {
-    const query = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
-    const signedIn = query.get("signed_in");
-    const error = query.get("error");
-    if (signedIn === null && error === null) {
-      return;
-    }
-    if (signedIn !== null) {
-      toast.success(`Signed in as @${signedIn}`);
-    }
-    if (error !== null) {
-      toast.error(`Could not sign in: ${error}`);
-    }
-    window.dispatchEvent(new Event("github-account"));
-    window.location.replace("#/");
-  }, []);
-
-  // The header's Sign in: straight to GitHub's sign-in page when sign in is set up, else Settings → Account to set it up.
-  async function signIn() {
-    if (account === null || !account.can_sign_in) {
-      openSettings("account");
-      return;
-    }
-    try {
-      const data = await api<{ url: string }>("/api/github_account/sign_in", { method: "POST" });
-      window.location.href = data.url;
-    } catch (err) {
-      toast.error(`Could not sign in: ${err instanceof Error ? err.message : err}`);
-    }
-  }
 
   function openSettings(section: string | null) {
     setSettingsSection(section);
@@ -178,7 +141,7 @@ export default function App() {
   }
 
 
-  // Restarting… or Update, Sign in or your GitHub account, and this repo on GitHub: the Dashboard shows them right of
+  // Restarting… or Update, Connect GitHub or your GitHub account, and this repo on GitHub: the Dashboard shows them right of
   // its range.
   const appButtons = (
     <>
@@ -193,8 +156,8 @@ export default function App() {
         </Button>
       )}
       {account !== null && !account.connected && (
-        <Button size="xs" variant="outline" className="mr-1" onClick={signIn}>
-          Sign in
+        <Button size="xs" variant="outline" className="mr-1" onClick={() => openSettings("account")}>
+          Connect GitHub
         </Button>
       )}
       {account !== null && account.connected && (

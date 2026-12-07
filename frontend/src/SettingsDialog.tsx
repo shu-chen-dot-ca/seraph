@@ -1,7 +1,7 @@
 /*
 The Settings dialog, opened from the Settings card on the Dashboard, or on its Account section from the header's
-Sign in or your GitHub picture (App.tsx): the theme (Light, Dark or System), the accent color, Reset view, Account
-(Account.tsx: your GitHub account, Sign in and Sign out), Automation (Automation.tsx: its activities and limits), the
+Connect GitHub or your GitHub picture (App.tsx): the theme (Light, Dark or System), the accent color, Reset view, Account
+(Account.tsx: your GitHub account's token, Connect and Disconnect), Automation (Automation.tsx: its activities and limits), the
 env vars for all VMs, Secrets (Secrets.tsx: the GitHub and Claude Code tokens, on this computer or in AWS Secrets
 Manager), then About (About.tsx: the version that runs, Check for updates and Previous version).
 section "account" scrolls the dialog to Account when it opens, "automation" (the Dashboard's Limits title) to Automation.

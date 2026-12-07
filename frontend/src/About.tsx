@@ -1,7 +1,7 @@
 /*
 Settings → About: the version of the app that runs, and its updates (github_searcher/updates.py).
 
-The live copy (deploy/install.sh) checks GitHub for a newer release every 15 minutes and gets it ready in the
+The live copy (deploy/setup-server.sh) checks GitHub for a newer release every 15 minutes and gets it ready in the
 background; Update in the header (UpdateDialog.tsx) then restarts on it. Check for updates asks GitHub now.
 Previous version (asks first) goes back to the release before this one, with your data as it was just before the
 update; what changed since then is kept in a copy in ~/seraph/backups, not deleted. The dev copy (./run.sh) has no
@@ -66,7 +66,7 @@ export default function About() {
   return (
     <section>
       <div className="mb-2 font-medium">About</div>
-      {!updates.live && <p className="text-muted-foreground">Seraph, the dev copy. Updates are for the live copy (deploy/install.sh).</p>}
+      {!updates.live && <p className="text-muted-foreground">Seraph, the dev copy. Updates are for the live copy (deploy/setup-server.sh).</p>}
       {updates.live && (
         <div className="space-y-2">
           <div>

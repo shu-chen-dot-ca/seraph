@@ -303,11 +303,9 @@ export type PRsData = {
 };
 
 // Your GitHub account (GET /api/github_account, Settings → Account), the one the app sends pull requests and comments
-// as. Never the token.
+// as, by its token. Never the token.
 export type GithubAccountStatus = {
   connected: boolean;
-  // Whether Sign in with GitHub is set up (the app registered on GitHub, its client ID and secret saved).
-  can_sign_in?: boolean;
   login?: string;
   name?: string;
   scopes?: string[];
