@@ -1,10 +1,8 @@
 """Fix all (github_searcher/problem_fixes.py): what a run keeps when it fails or is cut off, the items it closes instead
 of trying again, when a run starts by itself (due), what Claude Code is asked to judge and answer (real feedback, next
-steps), the scope its fixes must keep to, its push to main (never forced), and the release it makes (the next patch
-after the last release, and its notes).
+steps), the scope its fixes must keep to and its push to main (never forced).
 
-Nothing here runs Claude Code, starts a VM or reaches GitHub: VMs are fakes, Incus is never called, GitHub is an
-httpx.MockTransport, the scope is checked in a git repo made in pytest's temporary folder, and everything is kept
+Nothing here runs Claude Code, starts a VM or reaches GitHub: VMs are fakes, Incus is never called, the scope is checked in a git repo made in pytest's temporary folder, and everything is kept
 there, never in DATA_DIR."""
 
 import json
@@ -12,7 +10,6 @@ import subprocess
 import threading
 from datetime import UTC, datetime, timedelta
 
-import httpx
 import pytest
 
 from github_searcher import problem_fixes
@@ -31,10 +28,6 @@ class FakeProblems:
     def close(self, ids):
         self.closed = self.closed + ids
         return ids
-
-
-class FakeUpdates:
-    asked = False
 
 
 class FakeVMs:
@@ -60,7 +53,7 @@ def fixes(tmp_path, monkeypatch):
     """Fix all with no runs yet."""
     monkeypatch.setattr(problem_fixes, "DATA_DIR", tmp_path)
     monkeypatch.setattr(problem_fixes, "SELF_REPO", "owner/seraph")
-    return ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), FakeQueue())
+    return ProblemFixes(FakeProblems([]), None, FakeVMs(), FakeQueue())
 
 
 def test_a_run_the_restart_cut_off_is_failed_at_start_and_its_desktop_goes_back(tmp_path, monkeypatch):
@@ -69,7 +62,7 @@ def test_a_run_the_restart_cut_off_is_failed_at_start_and_its_desktop_goes_back(
     (tmp_path / "problem_fixes.json").write_text(json.dumps({"runs": [run]}))
     queue = FakeQueue()
 
-    fixes = ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), queue)
+    fixes = ProblemFixes(FakeProblems([]), None, FakeVMs(), queue)
 
     assert fixes.data["runs"][0]["state"] == "failed"
     assert fixes.data["runs"][0]["error"] == "Cut off: the app restarted during the run."
@@ -91,7 +84,7 @@ def test_a_run_cut_off_while_claude_code_worked_goes_on_and_the_vm_stays_on(tmp_
     monkeypatch.setattr(ProblemFixes, "go_on", go_on)
     queue = FakeQueue()
 
-    fixes = ProblemFixes(FakeProblems([]), None, FakeUpdates(), FakeVMs(), queue)
+    fixes = ProblemFixes(FakeProblems([]), None, FakeVMs(), queue)
 
     assert called.wait(5)
     assert went_on == ["2026-11-15T01:05:00+00:00"]
@@ -104,7 +97,7 @@ def test_a_failed_run_keeps_why_and_the_output(fixes):
     fixes.problems = FakeProblems([problem])
 
     def fail(run, open_problems):
-        raise FixError("uv run pytest -q fails on main, so nothing was released.", "1 failed")
+        raise FixError("uv run pytest -q fails on main.", "1 failed")
 
     fixes.fix = fail
     fixes.run()
@@ -112,7 +105,7 @@ def test_a_failed_run_keeps_why_and_the_output(fixes):
     run = fixes.data["runs"][0]
     assert run["state"] == "failed"
     assert run["problems"] == ["prb_a1b2c3"]
-    assert run["error"] == "uv run pytest -q fails on main, so nothing was released."
+    assert run["error"] == "uv run pytest -q fails on main."
     assert run["output"] == "1 failed"
     assert run["ended_at"] is not None
 
@@ -202,7 +195,7 @@ def test_no_run_is_due_soon_after_one_failed(fixes):
     now = datetime.now(UTC)
     fixes.problems = FakeProblems([{"id": f"prb_{n:06d}", "at": "2026-11-15T10:00:00+00:00", "about": None, "text": "x", "closed_at": None} for n in range(FIX_AT + 1)])
     fixes.data["runs"] = [
-        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "failed", "error": "Sign in with GitHub first: Settings, Account."}
+        {"started_at": (now - timedelta(hours=2)).isoformat(), "ended_at": (now - timedelta(hours=1)).isoformat(), "state": "failed", "error": "Add your GitHub account's token first: Settings, Account."}
     ]
 
     assert not fixes.due()
@@ -438,7 +431,6 @@ def test_next_steps_keep_only_the_ids_the_run_was_given(fixes, clone, tmp_path, 
     fixes.problems = FakeProblems([item])
     fixes.github_account = FakeAccount()
     fixes.vms = EndedVMs(answer)
-    fixes.release = lambda client: None
     record = {"base": git(clone, "rev-parse", "HEAD"), "claude_at": datetime.now(UTC).isoformat(), "error": "", "output": "", "vm": "vm1", "desktop": 2}
 
     fixes.finish(record, [item])
@@ -449,100 +441,6 @@ def test_next_steps_keep_only_the_ids_the_run_was_given(fixes, clone, tmp_path, 
     assert fixes.problems.closed == ["prb_given1"]
 
 
-def github(latest, titles, made):
-    """A GitHub with release latest (None: no release yet) and these commit titles on main since it. Releases it makes
-    go in made."""
-
-    def answer(request):
-        path = request.url.path
-        if path == "/repos/owner/seraph/releases/latest" and latest is None:
-            return httpx.Response(404, json={"message": "Not Found"})
-        if path == "/repos/owner/seraph/releases/latest":
-            return httpx.Response(200, json={"tag_name": latest})
-        if path == f"/repos/owner/seraph/compare/{latest}...main":
-            return httpx.Response(200, json={"commits": [{"commit": {"message": title + "\n"}} for title in titles]})
-        if path == "/repos/owner/seraph/commits":
-            return httpx.Response(200, json=[{"commit": {"message": title}} for title in titles])
-        if path == "/repos/owner/seraph/releases" and request.method == "POST":
-            made.append(json.loads(request.content))
-            return httpx.Response(201, json={"html_url": "https://github.com/owner/seraph/releases/x"})
-        return httpx.Response(500, json={"message": f"unexpected {request.method} {path}"})
-
-    return httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(answer))
-
-
-def test_a_feature_since_the_last_release_is_still_only_the_next_patch(fixes):
-    made = []
-    titles = ["fix(agents): stop claiming a taken issue", "feat(settings): add fix problems", "docs(readme): say so"]
-
-    tag = fixes.release(github("v1.0.0", titles, made))
-
-    assert tag == "v1.0.1"
-    assert made[0]["tag_name"] == "v1.0.1"
-    assert made[0]["target_commitish"] == "main"
-    assert made[0]["body"] == (
-        "## Features\n\n- feat(settings): add fix problems\n\n"
-        "## Fixes\n\n- fix(agents): stop claiming a taken issue\n\n"
-        "## Other changes\n\n- docs(readme): say so"
-    )
-
-
-def test_only_fixes_since_the_last_release_is_the_next_patch(fixes):
-    made = []
-
-    tag = fixes.release(github("v0.3.4", ["fix(search): skip archived repos", "test(search): cover archived repos"], made))
-
-    assert tag == "v0.3.5"
-
-
-def test_a_tag_without_v_gets_the_next_patch_without_v(fixes):
-    made = []
-
-    tag = fixes.release(github("1.0.0", ["fix(search): skip archived repos"], made))
-
-    assert tag == "1.0.1"
-
-
-@pytest.mark.parametrize("latest, expected", [("v1", "v1.0.1"), ("v.1", "v1.0.1"), ("v1.2", "v1.2.1")])
-def test_a_tag_with_fewer_numbers_counts_the_missing_ones_as_zero(fixes, latest, expected):
-    made = []
-
-    tag = fixes.release(github(latest, ["fix(search): skip archived repos"], made))
-
-    assert tag == expected
-
-
 def test_the_push_to_main_is_never_forced():
     assert "push" in PUSH
     assert not any(part.startswith("-") or part.startswith("+") for part in PUSH)
-
-
-def test_nothing_new_since_the_last_release_makes_none(fixes):
-    made = []
-
-    tag = fixes.release(github("v0.2.0", [], made))
-
-    assert tag is None
-    assert made == []
-
-
-def test_the_first_release_is_v0_1_0(fixes):
-    made = []
-
-    tag = fixes.release(github(None, ["feat(app): first"], made))
-
-    assert tag == "v0.1.0"
-
-
-def test_github_refusing_the_release_says_so(fixes):
-    def answer(request):
-        if request.url.path.endswith("/releases/latest"):
-            return httpx.Response(200, json={"tag_name": "v0.1.0"})
-        if "/compare/" in request.url.path:
-            return httpx.Response(200, json={"commits": [{"commit": {"message": "fix(app): x"}}]})
-        return httpx.Response(422, json={"message": "Validation Failed"})
-
-    client = httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(answer))
-
-    with pytest.raises(FixError, match="GitHub answered 422 for the release v0.1.1"):
-        fixes.release(client)

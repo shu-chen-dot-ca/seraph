@@ -1,24 +1,24 @@
 """Fix all: a run, where Claude Code works through all the open feedback (problems.py) at once, in one session, on a
 desktop of one of the agents' VMs (take_desktop), each fix with a regression test. The fixes must pass the tests before they are
-pushed to main, main is released on GitHub, and the live copy installs the release by itself (backend/updates_api.py
-AUTO_INSTALL), which deploy/switch.sh takes back when it goes wrong. backend/problem_fixes_api.py runs it.
+pushed to main. CI releases every push to main that passes it (.github/workflows/ci.yml), and the live copy installs the
+release by itself (backend/updates_api.py AUTO_INSTALL), which deploy/switch.sh takes back when it goes wrong. backend/problem_fixes_api.py runs it.
 
 Feedback is handled in batches: a run starts by itself when one is due (due), which backend/problem_fixes_api.py
 keep_fixes looks at every 10 minutes. It is due when no run is going, more than FIX_AT open items were never given to a
 run's Claude Code (in no run's "tried"), and the newest run didn't fail, or end "done" with no answer from Claude Code,
-less than FAILED_WAIT_HOURS ago: a broken setup (no sign-in, no Claude token, a usage limit) would otherwise start a run
+less than FAILED_WAIT_HOURS ago: a broken setup (no account token, no Claude token, a usage limit) would otherwise start a run
 every few minutes with the same items. A run whose fixes were dropped after Claude Code answered holds nothing back: its
 items are tried, so only new ones make the next run due. The Fix all button on the Feedback page
 (frontend/src/FeedbackDialog.tsx) starts one at once, however many items there are.
 
 A run:
 1. Its clone of the app's repo here (FIX_DIR, never your working copy) is made the same as main on GitHub, acting on
-   GitHub as you (your sign-in). It gets CI's .env (.env.example with DATA_DIR=data, so the tests never
-   see your data) and its packages.
+   GitHub as you (your account's token), and its packages. Its tests use its own data/ (tests/conftest.py), never
+   yours.
 2. With open feedback, it takes a desktop in a running VM that takes agents, like an agent does: held as FIX_HOLDER in
    the VM's queue (sandbox/vm_queue.py), the first VM with one free, else it waits in the first one's line (a desktop is
    added for it while there is room). There was a VM of its own until 12-02; the user wanted it gone. It works in its
-   own folder of that desktop's home (~/fix-all), as the agents on the other desktops work in theirs. It gets that clone (a git bundle, with no remote: it can't push), the same .env, a
+   own folder of that desktop's home (~/fix-all), as the agents on the other desktops work in theirs. It gets that clone (a git bundle, with no remote: it can't push), a
    copy of the data folder without the VMs and any secret (DATA_LEFT_OUT), and your Claude Code memory
    of this repo from your own sessions, where its Claude Code finds it (SET_UP). Then Claude Code (claude -p, its model
    in claude_models.py, at max effort, allowed everything in the VM) gets all the feedback at once (PROMPT). It runs
@@ -27,7 +27,7 @@ A run:
    is CLAUDE_CODE_OAUTH_TOKEN_VM, a token of its own (secret_vault.py), so a leak there is undone by revoking it alone;
    without one, the agents' Claude token in use (CLAUDE_CODE_OAUTH_TOKEN). Either is handed to that one process on its
    stdin and never written in the VM. It can run the tests, the build and the app
-   itself (SERAPH_CHECK=1 ./run.sh on the data copy: no agents, nothing acts). A terminal on the VM's desktop shows what
+   itself (DATA_DIR=data SERAPH_CHECK=1 ./run.sh on the data copy: no agents, nothing acts). A terminal on the VM's desktop shows what
    it does (SHOW), to watch on the VM page. It judges each item first: only real feedback (something in Seraph whose
    change makes future work or merges better) gets a fix; a one-off, a duplicate, something outside Seraph (a GitHub
    outage, a maintainer's own choice, the host computer) or something fixed already gets no code change, so the app
@@ -40,10 +40,8 @@ A run:
    top of main as it is on GitHub now (you may have pushed meanwhile). One of these broken: they are all dropped.
 4. The gate, run here and not by Claude: the whole test suite (uv run pytest) and the frontend build (npm run build), as
    CI runs them. When the fixes fail it they are dropped, and main alone goes through it.
-5. Passed with fixes: they are pushed to main and the items they fixed are closed. Passed: when main has commits since
-   the latest release, release() makes the next patch (1.0.0, then 1.0.1: the bigger steps are yours), and the live copy
-   gets it ready, checks it and installs it. So with no open feedback, Fix all releases what you pushed. The push is
-   never forced (PUSH).
+5. Passed with fixes: they are pushed to main and the items they fixed are closed. The push is never forced (PUSH).
+   CI releases it, and the live copy gets the release ready, checks it and installs it.
 Fixes that are dropped (Claude failed, or they broke the rules or the gate) leave their items open. An item given to
 MAX_TRIES runs whose Claude Code answered, and still open, is closed when the next run starts (given_up): none is tried
 forever.
@@ -57,7 +55,7 @@ Kept in DATA_DIR/problem_fixes.json:
           "no_change": [{"id", "why"}] (closed too), "not_fixed": [{"id", "why"}], "given_up": [{"id", "why"}] (closed),
           "next_steps": [{"step": what to do, where and why, "ids": [the given ids behind it]}] ([] at the start; not
           on runs from before),
-          "commits": ["<sha> <title>"], "release": the tag released | None,
+          "commits": ["<sha> <title>"], "release": the tag released (runs from before CI released) | None,
           "error": why it failed, or why the fixes were dropped | "", "output": the end of the failing step's output | "",
           "cost_usd": Claude Code's cost | None,
           "base": main's commit the fixes go on | missing, "claude_at": when Claude Code started in the VM | missing,
@@ -74,7 +72,6 @@ import base64
 import copy
 import json
 import os
-import re
 import shlex
 import subprocess
 import threading
@@ -82,25 +79,19 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import httpx
-from dotenv import load_dotenv
-
 from github_searcher import secret_vault, token_usage
 from github_searcher.claude_models import MODELS, SIDE_MODEL
-from github_searcher.projects import SECTIONS, SELF_REPO, TITLE
+from github_searcher.projects import SELF_REPO, TITLE
 from sandbox.agent.computer_use import DESKTOP_ENV
 from sandbox.vms import VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
-# Next to the live copy's releases (deploy/install.sh), outside any working copy: the clone, and the files that go to
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
+# Next to the live copy's releases (deploy/setup-server.sh), outside any working copy: the clone, and the files that go to
 # the VM and come back from it.
 FIX_DIR = Path(os.environ.get("SERAPH_HOME") or Path.home() / "seraph") / "fixer"
 VM_FILES_DIR = FIX_DIR.parent / "fixer-vm"
-API = "https://api.github.com"
 MAX_RUNS = 30
 # An item given to this many runs whose Claude Code answered, and still open, is closed (given_up).
 MAX_TRIES = 2
@@ -124,7 +115,7 @@ OUTPUT_CHARS = 4000
 # and takes back a release, what makes and checks these runs, CI, the secrets, the settings, the packages and CLAUDE.md.
 LOCKED = [
     "deploy/",
-    "live.sh",
+    "run.sh",
     ".github/",
     "CLAUDE.md",
     ".env",
@@ -141,8 +132,7 @@ LOCKED = [
     "backend/secrets_api.py",
 ]
 # Left out of the data folder's copy in the VM: the VMs and their env variables (the ones for all VMs may be secrets the
-# agents' projects need), every secret (the tokens, your sign-in, the sign-in app, where the vault is) and the agents'
-# homes.
+# agents' projects need), every secret (the tokens, and files of older versions that had some) and the agents' homes.
 DATA_LEFT_OUT = [
     "vms",
     "global_env.json",
@@ -192,9 +182,9 @@ anything, so decide yourself. Build until it's working: run the tests, the build
 Where you are: a desktop of one of Seraph's VMs, in your own home folder, while Seraph's agents work on its other
 desktops. Leave everything outside your home alone (other homes, Docker containers and images, system packages), and
 never stop, restart or slow down the VM. ~/fix-all/seraph is a clone of main with no remote (never push), and its data/
-is a copy of the real data folder, without the VMs and the secrets. `SERAPH_CHECK=1 ./run.sh` (in the background, its output in a file)
-runs the app on that copy: its page at http://localhost:5173, its API on the BACKEND_PORT in .env (an agent's project
-may use one of those ports: then set BACKEND_PORT in .env to a free one, which stays in the VM). SERAPH_CHECK=1 starts
+is a copy of the real data folder, without the VMs and the secrets. `DATA_DIR=data SERAPH_CHECK=1 ./run.sh` (in the
+background, its output in a file) runs the app on that copy: its page at http://localhost:5173, its API on port 8001 (an
+agent's project may use one of those ports: then put BACKEND_PORT=<a free port> in front too). SERAPH_CHECK=1 starts
 no agents and nothing in the background, so nothing acts on GitHub or anywhere else. There is no Incus in this VM, so
 what the app does with VMs fails here: that is expected. Stop the app before you finish.
 
@@ -230,7 +220,7 @@ for how agents talk to maintainers, how VMs share memory, how repos are picked),
    attribution. Never a "save" commit.
 
 What you may change: the app's code, the agents' prompt and rules, the frontend and the tests. What you may never change,
-add or delete: {locked}. No new packages and no new settings in .env. Never delete a test or make one pass by
+add or delete: {locked}. No new packages and no new settings. Never delete a test or make one pass by
 weakening it. Commits that break any of this are all dropped.
 
 At the end `uv run pytest` and `npm --prefix frontend run build` must pass, and nothing may be left uncommitted. An item
@@ -313,11 +303,9 @@ class FixError(Exception):
 
 
 class ProblemFixes:
-    def __init__(self, problems, github_account, updates, vms, queue):
+    def __init__(self, problems, github_account, vms, queue):
         self.problems = problems
         self.github_account = github_account
-        # The live copy's updates: told to look for the new release at once.
-        self.updates = updates
         # The agents' VMs and their queue (sandbox/vm_queue.py): a run takes a desktop there like an agent.
         self.vms = vms
         self.queue = queue
@@ -504,9 +492,9 @@ class ProblemFixes:
         """Steps 1 to 5 of a run (module docstring), filling run in. FixError says which step failed and why."""
         account = self.github_account.load()
         if account is None:
-            raise FixError("Sign in with GitHub first: Settings, Account.")
+            raise FixError("Add your GitHub account's token first: Settings, Account.")
         if SELF_REPO == "":
-            raise FixError("The app's own repo on GitHub isn't known: set SERAPH_REPO in .env.")
+            raise FixError("The app's own repo on GitHub isn't known: SERAPH_REPO isn't in the vault (python -m github_searcher.secret_vault).")
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN_VM", "").strip()
         # Without a token of its own, the agents' one in use (Use in Settings → Secrets).
         if token == "":
@@ -521,7 +509,7 @@ class ProblemFixes:
         # Everything else runs with none of your secrets.
         plain_env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "SHELL": os.environ.get("SHELL", "/bin/bash"), "LANG": os.environ.get("LANG", "C.UTF-8")}
 
-        # 1. The clone, the same as main on GitHub, with CI's .env and its packages.
+        # 1. The clone, the same as main on GitHub, with its packages.
         if not (FIX_DIR / ".git").is_dir():
             FIX_DIR.parent.mkdir(parents=True, exist_ok=True)
             done = subprocess.run(["git", "clone", f"https://github.com/{SELF_REPO}.git", str(FIX_DIR)], env=git_env, capture_output=True, text=True, timeout=STEP_SECONDS)
@@ -531,13 +519,6 @@ class ProblemFixes:
             done = subprocess.run(command, cwd=FIX_DIR, env=git_env, capture_output=True, text=True, timeout=STEP_SECONDS)
             if done.returncode != 0:
                 raise FixError(f"{' '.join(command)} failed in the clone.", done.stdout + done.stderr)
-        env_lines = []
-        for line in (FIX_DIR / ".env.example").read_text().splitlines():
-            if line.startswith("DATA_DIR="):
-                line = "DATA_DIR=data"
-            env_lines.append(line)
-        env_text = "\n".join(env_lines) + "\n"
-        (FIX_DIR / ".env").write_text(env_text)
         for command in [["uv", "sync", "--locked"], ["npm", "--prefix", "frontend", "ci", "--no-audit", "--no-fund"]]:
             done = subprocess.run(command, cwd=FIX_DIR, env=plain_env, capture_output=True, text=True, timeout=STEP_SECONDS)
             if done.returncode != 0:
@@ -580,7 +561,6 @@ class ProblemFixes:
             done = vm.exec(f"name={shlex.quote(name)}; email={shlex.quote(email)}; " + SET_UP, timeout=STEP_SECONDS)
             if done.returncode != 0:
                 raise FixError(f"Couldn't set the clone up in the VM {record.name}.", done.stdout + done.stderr)
-            vm.exec("cat > ~/fix-all/seraph/.env", timeout=60, input=env_text)
             vm.exec("cat > ~/fix-all/run/show.py", timeout=60, input=SHOW)
             # The terminal on the desktop that shows the run. A desktop that can't show it changes nothing.
             show = "(" + DESKTOP_ENV + "gnome-terminal --title 'Fix all' -- bash -c 'tail -n +1 -F ~/fix-all/run/claude.jsonl 2> /dev/null | python3 ~/fix-all/run/show.py') > /dev/null 2>&1 < /dev/null &"
@@ -604,7 +584,7 @@ class ProblemFixes:
         failed and why."""
         account = self.github_account.load()
         if account is None:
-            raise FixError("Sign in with GitHub first: Settings, Account.")
+            raise FixError("Add your GitHub account's token first: Settings, Account.")
         # git acts as you on github.com (the token goes in an environment variable, never in a command line or a file).
         basic = base64.b64encode(f"x-access-token:{account['token']}".encode()).decode()
         git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1"}
@@ -612,11 +592,10 @@ class ProblemFixes:
         git_env["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {basic}"
         # Everything else runs with none of your secrets.
         plain_env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "SHELL": os.environ.get("SHELL", "/bin/bash"), "LANG": os.environ.get("LANG", "C.UTF-8")}
-        # Your secrets, to make sure none of them goes out in a fix: your sign-in, and every secret the app keeps (the
-        # tokens, and in AWS the sign-in app's too).
+        # Your secrets, to make sure none of them goes out in a fix: every token the app keeps.
         secret_values = [account["token"]]
-        for value in secret_vault.VALUES.values():
-            if value.strip() != "":
+        for name, value in secret_vault.VALUES.items():
+            if secret_vault.is_token(name) and value.strip() != "":
                 secret_values.append(value)
         # The clone back at main as the run found it: a restart may have cut a step after Claude Code off.
         base = run["base"]
@@ -757,9 +736,9 @@ class ProblemFixes:
                 if done.returncode != 0 and failed is None:
                     failed = done
         if failed is not None:
-            raise FixError(f"{' '.join(failed.args)} fails on main, so nothing was released.", failed.stdout + failed.stderr)
+            raise FixError(f"{' '.join(failed.args)} fails on main.", failed.stdout + failed.stderr)
 
-        # 5. Pushed, the fixed items closed, and main released.
+        # 5. Pushed, and the fixed items closed. CI releases what was pushed.
         if commits:
             pushed = subprocess.run(["git", "log", "--reverse", "--format=%h %s", "origin/main..HEAD"], cwd=FIX_DIR, capture_output=True, text=True).stdout.splitlines()
             done = subprocess.run(PUSH, cwd=FIX_DIR, env=git_env, capture_output=True, text=True, timeout=STEP_SECONDS)
@@ -768,11 +747,6 @@ class ProblemFixes:
             run["commits"] = pushed
             given = [item["id"] for item in open_problems]
             run["fixed"] = self.problems.close([each for each in answer["fixed"] if each in given])
-        headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {account['token']}", "X-GitHub-Api-Version": "2022-11-28"}
-        with httpx.Client(base_url=API, headers=headers, timeout=60) as client:
-            run["release"] = self.release(client)
-        if run["release"] is not None:
-            self.updates.asked = True
 
     def out_of_scope(self, base: str, abouts: list[str]) -> str:
         """Why the clone's commits since base break a run's scope, or "" when they don't: a file in LOCKED changed, a
@@ -799,58 +773,6 @@ class ProblemFixes:
                 return f"they name {repo} outside tests/: a fix is for every case of its kind, not one repo."
         return ""
 
-    def release(self, client: httpx.Client) -> str | None:
-        """Releases main when it has commits since the latest release: the next patch, with the commit titles as its
-        notes, grouped like Releases groups them (projects.py SECTIONS). Returns the new tag, or None when there is
-        nothing new.
-
-        Only the last number goes up (1.0.0, then 1.0.1), in the latest's style (with or without v), whatever the
-        commits are: the bigger steps (1.0.0, 1.1.0) are yours, made by hand on GitHub. A tag with fewer numbers counts
-        the missing ones as 0 (v1 is v1.0.0). Without any release, v0.1.0."""
-        response = client.get(f"/repos/{SELF_REPO}/releases/latest")
-        if response.status_code == 404:
-            latest = None
-        elif response.status_code >= 400:
-            raise FixError(f"GitHub answered {response.status_code} for the latest release.", response.text)
-        else:
-            latest = response.json()["tag_name"]
-        if latest is None:
-            response = client.get(f"/repos/{SELF_REPO}/commits", params={"sha": "main", "per_page": 100})
-            if response.status_code >= 400:
-                raise FixError(f"GitHub answered {response.status_code} for main's commits.", response.text)
-            titles = [item["commit"]["message"].splitlines()[0] for item in response.json()]
-        else:
-            response = client.get(f"/repos/{SELF_REPO}/compare/{latest}...main")
-            if response.status_code >= 400:
-                raise FixError(f"GitHub answered {response.status_code} comparing {latest} with main.", response.text)
-            titles = [item["commit"]["message"].splitlines()[0] for item in response.json()["commits"]]
-        if not titles:
-            return None
-
-        tag = "v0.1.0"
-        numbers = []
-        if latest is not None:
-            numbers = [int(number) for number in re.findall(r"\d+", latest)][:3]
-        if numbers:
-            numbers = numbers + [0] * (3 - len(numbers))
-            prefix = "v" if latest.lower().startswith("v") else ""
-            tag = f"{prefix}{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
-        notes = []
-        for kind, heading in SECTIONS:
-            lines = []
-            for title in titles:
-                title_kind = title.partition("(")[0]
-                if title_kind == kind or (kind == "other" and title_kind not in ["feat", "fix"]):
-                    lines.append(f"- {title}")
-            if lines:
-                notes.append(f"## {heading}\n\n" + "\n".join(lines))
-
-        payload = {"tag_name": tag, "target_commitish": "main", "name": tag, "body": "\n\n".join(notes)}
-        response = client.post(f"/repos/{SELF_REPO}/releases", json=payload)
-        if response.status_code >= 400:
-            raise FixError(f"GitHub answered {response.status_code} for the release {tag}.", response.text)
-        return tag
-
 
 if __name__ == "__main__":
     from github_searcher.github_account import GithubAccount
@@ -858,10 +780,7 @@ if __name__ == "__main__":
     from sandbox.vm_queue import VMQueue
     from sandbox.vms import VMs
 
-    class NoUpdates:
-        asked = False
-
     vms = VMs()
-    fixes = ProblemFixes(Problems(), GithubAccount(None), NoUpdates(), vms, VMQueue(vms))
+    fixes = ProblemFixes(Problems(), GithubAccount(None), vms, VMQueue(vms))
     fixes.run()
     print(json.dumps(fixes.status()["runs"][0], indent=2))
