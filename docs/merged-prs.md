@@ -47,7 +47,7 @@
 | [open-mercato/open-mercato](https://github.com/open-mercato/open-mercato) 🚀 | 1,998 🌟 | [#9420](https://github.com/open-mercato/open-mercato/pull/9420) | $`\color{green}\textsf{+138}`$ $`\color{red}\textsf{-2}`$ |
 | [openchoreo/openchoreo](https://github.com/openchoreo/openchoreo) 🚀 | 1,996 🌟 | [#5363](https://github.com/openchoreo/openchoreo/pull/5363) | $`\color{green}\textsf{+277}`$ $`\color{red}\textsf{-0}`$ |
 | [awslabs/cli-agent-orchestrator](https://github.com/awslabs/cli-agent-orchestrator) 🚀 | 1,906 🌟 | [#1308](https://github.com/awslabs/cli-agent-orchestrator/pull/1308) | $`\color{green}\textsf{+219}`$ $`\color{red}\textsf{-1}`$ |
-| [vshulcz/deja-vu](https://github.com/vshulcz/deja-vu) 🚀 | 1,755 🌟 | [#5834](https://github.com/vshulcz/deja-vu/pull/5834) | $`\color{green}\textsf{+74}`$ $`\color{red}\textsf{-63}`$ |
+| [vshulcz/deja-vu](https://github.com/vshulcz/deja-vu) 🚀 | 1,756 🌟 | [#5834](https://github.com/vshulcz/deja-vu/pull/5834) | $`\color{green}\textsf{+74}`$ $`\color{red}\textsf{-63}`$ |
 | [bulwarkmail/webmail](https://github.com/bulwarkmail/webmail) 🚀 | 1,635 🌟 | [#1695](https://github.com/bulwarkmail/webmail/pull/1695)<br>[#1653](https://github.com/bulwarkmail/webmail/pull/1653) | $`\color{green}\textsf{+65}`$ $`\color{red}\textsf{-2}`$<br>$`\color{green}\textsf{+42}`$ $`\color{red}\textsf{-1}`$ |
 | [ENTERPILOT/GoModel](https://github.com/ENTERPILOT/GoModel) 🚀 | 1,454 🌟 | [#1386](https://github.com/ENTERPILOT/GoModel/pull/1386) | $`\color{green}\textsf{+771}`$ $`\color{red}\textsf{-30}`$ |
 | [erikjuhani/basalt](https://github.com/erikjuhani/basalt) 🚀 | 1,412 🌟 | [#784](https://github.com/erikjuhani/basalt/pull/784) | $`\color{green}\textsf{+41}`$ $`\color{red}\textsf{-2}`$ |
