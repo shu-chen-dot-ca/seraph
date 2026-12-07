@@ -187,7 +187,6 @@ import traceback
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from dotenv import load_dotenv
 
 from github_searcher import search, secret_vault
 from github_searcher.agent.agent import AGENT_HOME, Agent
@@ -199,10 +198,8 @@ from sandbox.images import load_inventory
 from sandbox.vms import INCUS_DIR, VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 # Reminders in a row, with no change to the agent's jobs or queue place, before the app stops reminding.
 MAX_NUDGES = 2
 # The user's messages that may wait for their turn at once.

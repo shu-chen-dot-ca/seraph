@@ -116,15 +116,12 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from dotenv import load_dotenv
 
 from github_searcher.search import get_action_runs, get_issue_status, get_pr_status, search_issues
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 # How much of the latest comment is kept.
 COMMENT_CHARS = 300
 ROLLUP = {"SUCCESS": "passed", "FAILURE": "failed", "ERROR": "failed", "PENDING": "running", "EXPECTED": "running"}

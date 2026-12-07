@@ -26,7 +26,7 @@ own errors (github_searcher/crashes.py). A background keeper that fails starts a
 app carries on by itself after the internet comes back; at start it waits for its secrets the same way
 (github_searcher/secret_vault.py).
 
-SERAPH_CHECK=1 in .env is the check a new release gets before it goes live (github_searcher/updates.py): it runs on a
+SERAPH_CHECK=1 in the environment is the check a new release gets before it goes live (github_searcher/updates.py): it runs on a
 copy of data/, and nothing in the background starts (no agents, no keepers), so it never acts on anything; it only
 answers, and its live feed sends every topic once.
 """
@@ -43,7 +43,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-from dotenv import load_dotenv
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -58,8 +57,6 @@ from github_searcher.token_balancer import BALANCER
 from sandbox.vms import VMsError
 from github_searcher.updates import HOME
 
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
 # The hosts the API answers: this computer only.
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]

@@ -39,7 +39,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, SystemMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage, create_sdk_mcp_server, tool
-from dotenv import load_dotenv
 
 from github_searcher import token_usage
 from github_searcher.claude_models import MODELS, SIDE_MODEL
@@ -48,11 +47,9 @@ from sandbox.images import Images, ImagesError, load_inventory
 from sandbox.vm import VM
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
 # Claude Code runs here. With no file tools this only decides where it keeps the conversations.
-AGENT_HOME = PROJECT_ROOT / os.environ["DATA_DIR"] / "image_agent_home"
+AGENT_HOME = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "image_agent_home"
 TOOL_SERVER = "image"
 # How much of a tool's result the chat keeps. The agent gets it in full.
 RESULT_CUT = 4000
