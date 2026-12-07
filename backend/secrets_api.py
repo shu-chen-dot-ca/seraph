@@ -1,11 +1,11 @@
 """Settings → Secrets (frontend/src/Secrets.tsx): the tokens (GitHub search tokens, the agents' Claude Code tokens and
-Fix all's), where the app's secrets are kept, and Move secrets to AWS Secrets Manager (github_searcher/secret_vault.py
-has how it works). A value only ever comes from the browser: what goes back is names and each token's last 4
+Fix all's) and where the app's secrets are kept (github_searcher/secret_vault.py has how it works). Your GitHub
+account's token is Settings → Account's (backend/github_account_api.py). A value only ever comes from the browser: what goes back is names and each token's last 4
 characters.
 
 GET    /api/secrets: {"kind": "computer" | "aws", "tokens": [{"name", "end"}], "on_disk": names still on this computer},
-       and with aws "region", "secret_name", "moved_at", "names" (the ones in AWS) and "console_url" (the secret's page
-       in the AWS console).
+       and with aws "region", "secret_name", "names" (the ones in AWS) and "console_url" (the secret's page in the AWS
+       console).
 POST   /api/secrets/github_tokens {"value"}: adds a GitHub token, as the first free GITHUB_TOKEN, GITHUB_TOKEN_2, ...
 POST   /api/secrets/claude_tokens {"value", "name"}: adds a Claude Code token for the agents (one per Claude account), as
        the first free CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN_2, ..., with the name you gave it.
@@ -13,8 +13,6 @@ PUT    /api/secrets/claude_tokens/{name}/use: the agents use that Claude Code to
 PUT    /api/secrets/claude_tokens/{name}/name {"name"}: names it ("" takes the name off).
 PUT    /api/secrets/{name} {"value"}: sets CLAUDE_CODE_OAUTH_TOKEN_VM, Fix all's.
 DELETE /api/secrets/{name}: removes one token.
-POST   /api/secrets/move {"access_key_id", "secret_access_key", "region"}: moves them, and answers like GET. Once AWS is set
-       up, empty fields keep the access key it has. 400 says why not; then nothing left this computer.
 Each answers like GET, which also has "claude": {"in_use", "names", "limits"} (secret_vault.py). A GitHub token change
 goes to the balancer at once (token_balancer.py load()); the agents' Claude Code takes a new Claude token at its next
 start.
@@ -27,12 +25,6 @@ from github_searcher import secret_vault
 from github_searcher.token_balancer import BALANCER
 
 router = APIRouter(prefix="/api")
-
-
-class MoveRequest(BaseModel):
-    access_key_id: str = ""
-    secret_access_key: str = ""
-    region: str = ""
 
 
 class TokenRequest(BaseModel):
@@ -132,10 +124,3 @@ def remove_token(name: str) -> dict:
     BALANCER.load()
     return secret_vault.status()
 
-
-@router.post("/secrets/move")
-def move_secrets(body: MoveRequest) -> dict:
-    try:
-        return secret_vault.move(body.access_key_id, body.secret_access_key, body.region)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
