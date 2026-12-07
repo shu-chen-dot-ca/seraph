@@ -1538,7 +1538,7 @@ class WorkTools:
                 return {"content": [{"type": "text", "text": f"Could not read {target}: {error}; {second}"}], "is_error": True}
         if thread is None:
             return {"content": [{"type": "text", "text": f"{target} is not a PR or issue on GitHub."}], "is_error": True}
-        # Only the user's own: with their sign-in the app knows who they are (sending checks it again).
+        # Only the user's own: with their account's token the app knows who they are (sending checks it again).
         account = self.agents.your_repositories.github_account.status()
         author = ""
         if thread["author"] is not None:
@@ -1745,7 +1745,7 @@ class WorkTools:
             "state": data["state"].lower(),
             "opened": data["createdAt"],
             "updated": data["updatedAt"],
-            # The user's GitHub login (None without their sign-in): what it wrote is the user's, so ours.
+            # The user's GitHub login (None without their account's token): what it wrote is the user's, so ours.
             "user_login": login or None,
             "author": data["author"]["login"] if data["author"] else "ghost",
             "author_role": data["authorAssociation"],

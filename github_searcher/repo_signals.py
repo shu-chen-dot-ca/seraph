@@ -139,7 +139,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
-from dotenv import load_dotenv
 
 from github_searcher.claude_judge import judge
 from github_searcher.search import (
@@ -155,10 +154,8 @@ from github_searcher.search import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 # GitHub's author associations of people who aren't owners, members or collaborators, and of those who are.
 OUTSIDE = ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"]
 MAINTAINERS = ["OWNER", "MEMBER", "COLLABORATOR"]

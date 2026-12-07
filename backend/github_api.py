@@ -3,7 +3,7 @@ background work around them, as you (github_searcher/github_account.py). Setting
 (backend/github_account_api.py).
 
 GET /api/github/thread?id=owner/name%23n is one PR or issue as GitHub has it now, read with the search tokens (with
-your sign-in when it is in one of your repositories or stars, which may be private: github_searcher/your_repositories.py): the
+your account's token when it is in one of your repositories or stars, which may be private: github_searcher/your_repositories.py): the
 description, the newest 100 timeline items (comments, reviews with their code comments, commits, and events in plain
 words; "hidden" says how many earlier ones are left out), and for a PR its branch, commits, the newest commit's checks
 (with GitHub Actions runs that wait for a maintainer to approve them) and files changed. "you" is your signed-in login,
@@ -50,7 +50,7 @@ per project): every BRANCHES_CHECK_SECONDS, each fork in your account that nothi
 stays while it has any branch besides its default one and pr-pictures (an open PR's: keep_branches_clean deletes the
 finished ones first; or one that isn't ours to judge), an open PR of yours comes from it, or a job on its project
 isn't done or cancelled (a PR may go there soon). Never a repository of your own, never while a draft is being sent,
-and only once you signed in with the delete_repo permission (Settings → Account asks you to sign in again). A later PR
+and only once your account's token has the delete_repo permission (Settings → Account shows its scopes). A later PR
 to the same project makes the fork again. Pictures on PRs live in your profile repository, not the fork
 (github_account.pictures).
 
@@ -194,7 +194,7 @@ async def thread_details(id: str) -> dict:
     owner = match.group(1)
     name = match.group(2)
     number = int(match.group(3))
-    # One of your repositories or stars: read with your sign-in, as it may be private.
+    # One of your repositories or stars: read with your account's token, as it may be private.
     yours = your_repositories.is_yours(f"{owner}/{name}")
     own_token = None
     if your_repositories.is_listed(f"{owner}/{name}"):

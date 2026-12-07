@@ -1,28 +1,15 @@
-"""Your GitHub account: the one you sign in with, whose token sends what you approve in the Inbox, as you, and
-that the GitHub tab uses to manage what you sent and to post your own comments.
+"""Your GitHub account: the one whose classic token sends what you approve in the Inbox, as you, and that the GitHub
+tab uses to manage what you sent and to post your own comments.
 
-Sign in works like "Sign in with GitHub" on any website. The GitHub tab's Account page (#/github/account, in its left
-list) asks sign_in_url() for GitHub's own page, which asks you whether Seraph may act as you. Once you click Authorize
-there, GitHub sends the browser back to the callback (backend/github_account_api.py), and finish_sign_in() trades the
-code it brings for your token, with the app's client secret. SCOPES is what it asks for: about all you can do on
-github.com yourself (your repos, public and private, workflow files, the organizations you are in, gists,
-notifications, your profile). Signing in again later skips GitHub's question; it shows who to sign in as when you
-have more than one account on github.com.
-
-For that the app is registered on GitHub as an OAuth App, once, by you (the Account page walks you through it).
-save_app() keeps its client ID and secret in DATA_DIR/github_app.json, not .env (the secret in AWS Secrets Manager
-instead, once the secrets are there, and the rest of the file too: secret_vault.py). An OAuth App, not a GitHub App:
-signing in with a GitHub App only works on the repos it is installed on, so it couldn't open PRs on other people's
-projects (fine-grained tokens can't either). An organization may block OAuth Apps it hasn't approved; for those,
-connect() also takes a classic token pasted by hand (Use a token instead).
-
-connect() checks the token with GitHub and keeps it in DATA_DIR/github_account.json, a file only this computer's user
-may read, or in AWS Secrets Manager once the secrets are there (secret_vault.py; the file keeps the rest, and AWS has it too). Sign out
-(disconnect()) deletes it. The browser only ever gets status(): who you are signed in as, what the token may do and
-whether sign in is set up, never the token or the secret. Agents and the VMs never get them
-either; only the Inbox's Approve and Send to GitHub (backend/inbox_api.py) and the GitHub tab's buttons
-(backend/github_api.py) use the token. It is kept apart from the search tokens (token_balancer.py), which only
-read.
+The token is GITHUB_ACCOUNT_TOKEN in the vault (secret_vault.py: AWS Secrets Manager, or this computer), set by
+`python -m github_searcher.secret_vault` or Settings → Account (connect(), which checks it with GitHub first) and
+removed by Disconnect (disconnect()). A classic token: a fine-grained one can't open PRs on other people's projects.
+secret_vault.ACCOUNT_TOKEN_URL makes one with what the app needs, about all you can do on github.com yourself. Who it
+is (login, id, name, scopes) is asked from GitHub once per token and kept in DATA_DIR/github_account.json, with no token
+in it, so another computer, or a token changed elsewhere, finds out at its first load(). The browser only ever gets
+status(): who it is and what the token may do, never the token. Agents and the VMs never get it either; only the
+Inbox's Approve and Send to GitHub (backend/inbox_api.py) and the GitHub tab's buttons (backend/github_api.py) use it.
+It is kept apart from the search tokens (token_balancer.py), which only read.
 
 send(draft_id) sends a PR, comment or edit draft once, as it was shown in the Inbox. A new PR for an issue first has
 that issue read again from GitHub, and waits while it is closed or someone else's open PR says it fixes it. A PR:
@@ -114,31 +101,24 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import subprocess
 import tempfile
 import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 import httpx
-from dotenv import load_dotenv
 
 from github_searcher import secret_vault
 from github_searcher.jobs import EVIDENCE_DIR
 from github_searcher.search import get_issue_facts
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 API = "https://api.github.com"
-# What signing in asks GitHub for (module docstring).
-# delete_repo: only for your forks that nothing uses anymore (manage's delete_fork).
-SCOPES = "repo workflow read:org gist notifications user delete_repo"
 PICTURES_BRANCH = "pr-pictures"
 # The comment that claims an issue opened as you where GitHub doesn't let you assign yourself (open_issue).
 CLAIM_TEXT = "I'm working on a fix for this and will open a PR."
@@ -160,11 +140,6 @@ class GithubAccount:
     def __init__(self, inbox):
         self.inbox = inbox
         self.path = DATA_DIR / "github_account.json"
-        # The OAuth App sign in goes through (module docstring): {"client_id", "client_secret"}.
-        self.app_path = DATA_DIR / "github_app.json"
-        # The state the last sign in went to GitHub with: the callback must bring it back, so only a sign in
-        # started here can sign you in. One at a time; a newer one replaces it.
-        self.sign_in_state = None
         self.send_lock = threading.Lock()
         # The jobs (jobs.py), set by backend/shared.py: a claim whose job ended isn't posted (send()). None: not checked.
         self.jobs = None
@@ -177,92 +152,39 @@ class GithubAccount:
         self.blobs = {}
 
     def load(self) -> dict | None:
-        if not self.path.is_file():
+        """Your account with its token ("token"), or None without a token or while GitHub can't say who it is."""
+        token = secret_vault.VALUES.get(secret_vault.ACCOUNT, "")
+        if token == "":
             return None
-        account = json.loads(self.path.read_text())
-        # With the secrets in AWS (secret_vault.py), the token is there, not in the file.
-        if "token" not in account:
-            account["token"] = secret_vault.VALUES.get("GITHUB_SIGN_IN_TOKEN")
-        if account["token"] is None:
-            return None
+        account = None
+        if self.path.is_file():
+            account = json.loads(self.path.read_text())
+        # A token this computer hasn't seen yet: who it is comes from GitHub, once.
+        if account is None or account.get("token_end") != token[-4:]:
+            try:
+                account = self.check(token)
+            except ValueError:
+                return None
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(account, indent=2))
+        account["token"] = token
         return account
 
     def status(self) -> dict:
-        """What the browser may know: who it is, what the token may do and whether sign in is set up. Never the token."""
+        """What the browser may know: who it is and what the token may do. Never the token."""
         account = self.load()
-        can_sign_in = self.app_path.is_file()
         if account is None:
-            return {"connected": False, "can_sign_in": can_sign_in}
+            return {"connected": False}
         return {
             "connected": True,
-            "can_sign_in": can_sign_in,
             "login": account["login"],
             "name": account["name"],
             "scopes": account["scopes"],
             "connected_at": account["connected_at"],
         }
 
-    def save_app(self, client_id: str, client_secret: str) -> None:
-        """Keeps the OAuth App's client ID and secret (from its page on GitHub). ValueError says why they won't do."""
-        client_id = client_id.strip()
-        client_secret = client_secret.strip()
-        if client_id == "" or client_secret == "":
-            raise ValueError("Paste both the Client ID and the client secret.")
-        # A GitHub App's client ID starts with Iv: signing in with one couldn't open PRs on other people's projects.
-        if client_id.startswith("Iv"):
-            raise ValueError("That is a GitHub App's Client ID. Register an OAuth App instead (step 1).")
-        app = {"client_id": client_id, "client_secret": client_secret}
-        # With the secrets in AWS (secret_vault.py), the client secret goes there and the file keeps the ID.
-        if secret_vault.SETTINGS is not None:
-            secret_vault.put("GITHUB_APP_CLIENT_SECRET", client_secret)
-            del app["client_secret"]
-            secret_vault.put("GITHUB_APP", json.dumps(app, indent=2))
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        # Made readable by this computer's user only, before the secret goes in. Write, then rename.
-        temporary = self.app_path.with_name("github_app.json.tmp")
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.chmod(temporary, 0o600)
-        with os.fdopen(descriptor, "w") as file:
-            file.write(json.dumps(app, indent=2))
-        temporary.replace(self.app_path)
-
-    def sign_in_url(self) -> str:
-        """GitHub's page that asks you to let the app act as you. ValueError when sign in isn't set up."""
-        if not self.app_path.is_file():
-            raise ValueError("Sign in isn't set up yet: register the app on GitHub first (the steps on this page).")
-        app = json.loads(self.app_path.read_text())
-        self.sign_in_state = secrets.token_urlsafe(32)
-        # prompt=select_account: with more than one account on github.com, GitHub asks which one.
-        query = {"client_id": app["client_id"], "scope": SCOPES, "state": self.sign_in_state, "prompt": "select_account"}
-        return "https://github.com/login/oauth/authorize?" + urlencode(query)
-
-    def finish_sign_in(self, code: str, state: str) -> dict:
-        """The callback's half: trades GitHub's code for your token and keeps it (connect). ValueError says why not."""
-        if self.sign_in_state is None or state != self.sign_in_state:
-            raise ValueError("That sign in didn't start here, or is too old. Click Sign in with GitHub again.")
-        self.sign_in_state = None
-        app = json.loads(self.app_path.read_text())
-        # With the secrets in AWS (secret_vault.py), the client secret is there.
-        if "client_secret" not in app:
-            app["client_secret"] = secret_vault.VALUES.get("GITHUB_APP_CLIENT_SECRET", "")
-        form = {"client_id": app["client_id"], "client_secret": app["client_secret"], "code": code}
-        try:
-            response = httpx.post("https://github.com/login/oauth/access_token", data=form, headers={"Accept": "application/json"}, timeout=30)
-        except httpx.HTTPError as error:
-            raise ValueError(f"Could not reach GitHub: {error}")
-        if response.status_code != 200:
-            raise ValueError(f"GitHub answered {response.status_code}: {response.text[:200]}")
-        # GitHub says what went wrong in the answer, still with 200.
-        answer = response.json()
-        if answer.get("error") == "incorrect_client_credentials":
-            raise ValueError("GitHub doesn't accept the app's client secret. Change app settings, then sign in again.")
-        if "access_token" not in answer:
-            raise ValueError(answer.get("error_description") or answer.get("error") or "GitHub sent no token back.")
-        return self.connect(answer["access_token"])
-
-    def connect(self, token: str) -> dict:
-        """Checks the token with GitHub and keeps it. ValueError says why a token won't do."""
-        token = token.strip()
+    def check(self, token: str) -> dict:
+        """Who the token is, from GitHub, with what it may do. ValueError says why a token won't do."""
         if token == "":
             raise ValueError("Paste a token first.")
         if token.startswith("github_pat_"):
@@ -284,41 +206,36 @@ class GithubAccount:
         if "public_repo" not in scopes and "repo" not in scopes:
             raise ValueError("This token can't open PRs: make a classic token with the public_repo scope.")
         user = response.json()
-        account = {
-            "token": token,
+        return {
             "login": user["login"],
             "id": user["id"],
             "name": user["name"] or user["login"],
             "scopes": scopes,
             "connected_at": datetime.now(UTC).isoformat(),
+            # Tells a token from the next one (load()), without keeping it.
+            "token_end": token[-4:],
         }
-        # With the secrets in AWS (secret_vault.py), the token goes there and the file keeps the rest.
-        if secret_vault.SETTINGS is not None:
-            secret_vault.put("GITHUB_SIGN_IN_TOKEN", token)
-            del account["token"]
-            secret_vault.put("GITHUB_ACCOUNT", json.dumps(account, indent=2))
+
+    def connect(self, token: str) -> dict:
+        """Checks the token with GitHub and keeps it in the vault. ValueError says why a token won't do, or why the vault
+        didn't take it."""
+        token = token.strip()
+        account = self.check(token)
+        secret_vault.save(secret_vault.ACCOUNT, token)
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        # Made readable by this computer's user only, before the token goes in. Write, then rename.
-        temporary = self.path.with_name("github_account.json.tmp")
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.chmod(temporary, 0o600)
-        with os.fdopen(descriptor, "w") as file:
-            file.write(json.dumps(account, indent=2))
-        temporary.replace(self.path)
+        self.path.write_text(json.dumps(account, indent=2))
         return self.status()
 
     def disconnect(self) -> None:
-        """Sign out. ValueError when AWS Secrets Manager (secret_vault.py) won't let the token go: still signed in."""
-        if secret_vault.SETTINGS is not None:
-            secret_vault.put("GITHUB_SIGN_IN_TOKEN", None)
-            secret_vault.put("GITHUB_ACCOUNT", None)
+        """Takes the token out of the vault. ValueError when AWS Secrets Manager (secret_vault.py) won't let it go."""
+        secret_vault.save(secret_vault.ACCOUNT, None)
         self.path.unlink(missing_ok=True)
 
     def send(self, draft_id: str) -> dict:
         """Sends a PR or comment draft to GitHub as you, once. Returns the draft with "sent". Runs in a thread."""
         account = self.load()
         if account is None:
-            raise SendError("Sign in with GitHub first: Settings, Account.")
+            raise SendError("Add your GitHub account's token first: Settings, Account.")
         headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {account['token']}", "X-GitHub-Api-Version": "2022-11-28"}
         with self.send_lock:
             draft = self.inbox.get(draft_id)
@@ -467,7 +384,7 @@ class GithubAccount:
                 if details:
                     message += ": " + "; ".join(details)
                 if response.status_code == 401:
-                    message += ". Sign in with GitHub again: Settings, Account."
+                    message += ". Replace your GitHub account's token: Settings, Account."
                 raise SendError(f"GitHub refused while {self.step}: {message}") from None
             except httpx.HTTPError as error:
                 raise SendError(f"Could not reach GitHub while {self.step}: {error}") from None
@@ -1093,7 +1010,7 @@ class GithubAccount:
         Returns {"url", "id"}; SendError says why it didn't. Runs in a thread."""
         account = self.load()
         if account is None:
-            raise SendError("Sign in with GitHub first: Settings, Account.")
+            raise SendError("Add your GitHub account's token first: Settings, Account.")
         repo, _, number = target.rpartition("#")
         if repo.count("/") != 1 or not number.isdigit():
             raise SendError(f"{target} isn't a PR or issue (owner/name#number).")
@@ -1122,7 +1039,7 @@ class GithubAccount:
             if details:
                 message += ": " + "; ".join(details)
             if response.status_code == 401:
-                message += ". Sign in with GitHub again: Settings, Account."
+                message += ". Replace your GitHub account's token: Settings, Account."
             raise SendError(f"GitHub refused: {message}") from None
         except httpx.HTTPError as error:
             raise SendError(f"Could not reach GitHub: {error}") from None
@@ -1135,7 +1052,7 @@ class GithubAccount:
         a thread."""
         account = self.load()
         if account is None:
-            raise SendError("Sign in with GitHub first: Settings, Account.")
+            raise SendError("Add your GitHub account's token first: Settings, Account.")
         headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {account['token']}", "X-GitHub-Api-Version": "2022-11-28"}
         try:
             with httpx.Client(base_url=API, headers=headers, timeout=60) as client:
@@ -1159,7 +1076,7 @@ class GithubAccount:
             if details:
                 message += ": " + "; ".join(details)
             if response.status_code == 401:
-                message += ". Sign in with GitHub again: Settings, Account."
+                message += ". Replace your GitHub account's token: Settings, Account."
             raise SendError(f"GitHub refused: {message}") from None
         except httpx.HTTPError as error:
             raise SendError(f"Could not reach GitHub: {error}") from None
@@ -1196,7 +1113,7 @@ class GithubAccount:
         it didn't. Runs in a thread."""
         account = self.load()
         if account is None:
-            raise SendError("Sign in with GitHub first: Settings, Account.")
+            raise SendError("Add your GitHub account's token first: Settings, Account.")
         headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {account['token']}", "X-GitHub-Api-Version": "2022-11-28"}
         try:
             with httpx.Client(base_url=API, headers=headers, timeout=60) as client:
@@ -1317,7 +1234,7 @@ class GithubAccount:
                 data = {}
             message = data.get("message") or f"{response.status_code} {response.reason_phrase}"
             if response.status_code == 401:
-                message += ". Sign in with GitHub again: Settings, Account."
+                message += ". Replace your GitHub account's token: Settings, Account."
             raise SendError(f"GitHub refused: {message}") from None
         except httpx.HTTPError as error:
             raise SendError(f"Could not reach GitHub: {error}") from None

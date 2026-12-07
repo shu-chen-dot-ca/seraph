@@ -4,14 +4,13 @@ version = "0.1.0"
 description = "Agents find and fix GitHub good first issues in sandbox VMs; you decide what reaches GitHub."
 requires-python = ">=3.11"
 dependencies = [
-    # Keeps the secrets in AWS Secrets Manager when you move them there (github_searcher/secret_vault.py).
+    # Keeps the secrets in AWS Secrets Manager (github_searcher/secret_vault.py).
     "boto3>=1.44.3",
     # 0.2.186 and later: its Claude Code knows Fable 5.2, Sonnet 5.5 and Haiku 5.5 (github_searcher/claude_models.py).
     "claude-agent-sdk>=0.2.186",
     "fastapi>=0.143.1",
     "httpx>=0.28",
     "pydantic>=2.7",
-    "python-dotenv>=1.0",
     "uvicorn[standard]>=0.54.0",
     "websockets>=15",
 ]

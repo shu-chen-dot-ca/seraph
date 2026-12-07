@@ -63,17 +63,14 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dotenv import load_dotenv
 
 from sandbox import image_build
 from sandbox.vm import VM
 from sandbox.vms import MIN_FREE_RAM_GB, VMs
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-IMAGES_DIR = PROJECT_ROOT / os.environ["DATA_DIR"] / "images"
+IMAGES_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "images"
 DEFAULT_IMAGE = "base-image"
 INSPECT_SCRIPT = PROJECT_ROOT / "sandbox" / "image" / "inspect.sh"
 INVENTORY_DIR = IMAGES_DIR / "inventory"
@@ -667,7 +664,7 @@ class Images:
         task_id = "task_" + secrets.token_hex(3)
         log = open(IMAGES_DIR / f"{task_id}.log", "w")
         # Its own session, so it outlives a backend restart and can be stopped as a group. Only what incus
-        # needs from the environment: the backend's own variables (tokens from .env) stay out of it.
+        # needs from the environment: the backend's own variables (its tokens) stay out of it.
         env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "LANG": os.environ.get("LANG", "C.UTF-8")}
         process = subprocess.Popen(
             ["bash", "-c", script],

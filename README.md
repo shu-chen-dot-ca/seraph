@@ -73,14 +73,14 @@ Built with Python 3.14, FastAPI, React 19, TypeScript, Vite, Tailwind CSS, Incus
 
 ## Running it
 
-You need Linux with systemd, Incus with KVM, Python 3.14 with [uv](https://docs.astral.sh/uv/), Node.js 22+, a Claude Code token (`claude setup-token`) and a GitHub token that can read public repos. Set up the Incus network first: see [Setup](docs/setup.md).
+Seraph runs on a Debian server; one script sets it up. You need an AWS access key for the tokens, a classic GitHub token and a Claude Code token (`claude setup-token`).
 
 ```bash
-cp .env.example .env
-./run.sh                # http://localhost:5173
+scp deploy/setup-server.sh you@server:
+ssh -t you@server bash setup-server.sh owner/name
 ```
 
-Then add the tokens under Settings → Secrets, build an image and a VM under Virtual machines, sign in with GitHub under Settings → Account, and turn things on under Automation.
+Then build an image and a VM under Virtual machines, and turn things on under Automation. See [Setup](docs/setup.md).
 
 More: [Setup](docs/setup.md) · [How it works](docs/how-it-works.md) · [Sandbox VMs](docs/sandbox.md) · [Security](docs/security.md) · [Live copy](docs/live-copy.md) · [Development](docs/development.md)
 

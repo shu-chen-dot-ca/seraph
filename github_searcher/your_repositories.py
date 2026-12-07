@@ -1,5 +1,5 @@
 """Your repositories: every GitHub repo you can push to (your own, ones you collaborate on, your organizations'),
-public and private, and the repos you starred, read with your sign-in (github_account.py), never the search tokens:
+public and private, and the repos you starred, read with your account's token (github_account.py), never the search tokens:
 those can't see private repos.
 
 refresh() reads both lists in one GraphQL request: the 100 most recently pushed repos you can push to (not archived;
@@ -85,17 +85,17 @@ class YourRepositories:
         return repo.lower() in names
 
     def token(self) -> str | None:
-        """Your sign-in's token, for reading one of your repositories (backend/github_api.py's thread pop-up)."""
+        """Your account's token, for reading one of your repositories (backend/github_api.py's thread pop-up)."""
         account = self.github_account.load()
         if account is None:
             return None
         return account["token"]
 
     def client(self) -> httpx.Client:
-        """A client that acts as you. ValueError when you aren't signed in."""
+        """A client that acts as you. ValueError without your account's token."""
         token = self.token()
         if token is None:
-            raise ValueError("Sign in with GitHub first: Settings, Account.")
+            raise ValueError("Add your GitHub account's token first: Settings, Account.")
         headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28"}
         return httpx.Client(base_url=API, headers=headers, timeout=60)
 
@@ -104,7 +104,7 @@ class YourRepositories:
         with self.client() as client:
             response = client.post("/graphql", json={"query": query, "variables": variables})
         if response.status_code == 401:
-            raise ValueError("GitHub doesn't accept your sign-in anymore. Sign in with GitHub again: Settings, Account.")
+            raise ValueError("GitHub doesn't accept your account's token anymore. Replace it: Settings, Account.")
         if response.status_code != 200:
             raise ValueError(f"GitHub answered {response.status_code}: {response.text[:200]}")
         answer = response.json()
@@ -113,7 +113,7 @@ class YourRepositories:
         return answer["data"]
 
     def refresh(self) -> None:
-        """Reads the list again. Not signed in: an empty list. A failure keeps the last list, with why."""
+        """Reads the list again. Without your account's token: an empty list. A failure keeps the last list, with why."""
         if self.token() is None:
             with self.lock:
                 self.data = {"repos": [], "starred": [], "parents": [], "login": None, "checked_at": None, "error": None}

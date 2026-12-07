@@ -1,8 +1,10 @@
-# Runs on every push to main (yours, and Fix problems' fixes: github_searcher/problem_fixes.py runs the same checks
-# before it pushes) and on every pull request. Two jobs, side by side:
+# Runs on every push to main (yours, and Fix all's fixes: github_searcher/problem_fixes.py runs the same checks before
+# it pushes) and on every pull request. Two jobs, side by side, then the release:
 # - Frontend: npm run build, which type-checks every .tsx file (npm run dev doesn't) and then builds.
 # - Python: every file under github_searcher/, sandbox/ and backend/ must compile, and the tests in tests/ must pass.
-# Nothing here needs GitHub tokens, Incus, a GPU or the agent's login: the tests only cover what runs without them.
+# - Release, after both passed on a push to main: the push becomes a release, which the live copy installs by itself
+#   (github_searcher/updates.py).
+# Nothing here needs your tokens, Incus, a GPU or the agent's login: the tests only cover what runs without them.
 name: CI
 
 on:
@@ -10,7 +12,7 @@ on:
     branches: [main]
   pull_request:
 
-# Only read the code: this workflow never writes to the repository.
+# Only read the code. The release job alone may write: its tag and release.
 permissions:
   contents: read
 
@@ -45,10 +47,56 @@ jobs:
         with:
           python-version: "3.14"
           enable-cache: true
-      # The code reads its settings from .env when it is imported. .env is never committed; the example's values
-      # are enough for the tests, which never reach GitHub, Incus or the real data folder.
-      - run: cp .env.example .env
       # --locked: fail when uv.lock doesn't match pyproject.toml, instead of quietly resolving new versions.
       - run: uv sync --locked
       - run: uv run python -m compileall -q github_searcher sandbox backend
       - run: uv run pytest
+
+  # The next patch after the highest v tag (v0.1.0 without one), with the commit titles since it as its notes and the
+  # built page (frontend-dist.tar.gz) the live copy installs. The highest tag counts, never git's history, which
+  # consolidating commits rewrites. Nothing is released when main has exactly the files of that tag (commits made over,
+  # the same files in the end). A newer push cancels this run (concurrency above), so only the newest one is released.
+  release:
+    name: Release
+    needs: [frontend, python]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Next version
+        id: version
+        run: |
+          LATEST=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [[ -z "$LATEST" ]]; then
+            echo "tag=v0.1.0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$(git rev-parse "$LATEST^{tree}")" == "$(git rev-parse "HEAD^{tree}")" ]]; then
+            echo "Nothing changed since $LATEST."
+            exit 0
+          fi
+          IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST#v}"
+          echo "tag=v$MAJOR.$MINOR.$((PATCH + 1))" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.tag != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: steps.version.outputs.tag != ''
+        run: npm ci --no-audit --no-fund && npm run build
+        working-directory: frontend
+      - if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          LATEST: ${{ steps.version.outputs.latest }}
+        run: |
+          tar -czf frontend-dist.tar.gz -C frontend/dist .
+          git log --format='- %s' ${LATEST:+$LATEST..}HEAD > notes.md
+          gh release create "$TAG" frontend-dist.tar.gz --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md

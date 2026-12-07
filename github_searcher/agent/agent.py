@@ -33,7 +33,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, SystemMessage, TextBlock, ThinkingBlock, ToolResultBlock, ToolUseBlock, UserMessage, create_sdk_mcp_server
-from dotenv import load_dotenv
 
 from github_searcher import secret_vault, token_usage
 from github_searcher.agent.github_tools import GithubTools
@@ -43,13 +42,11 @@ from github_searcher.claude_models import MODELS, SIDE_MODEL
 from sandbox.agent.tools import ComputerTools
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
 SYSTEM_PROMPT = (Path(__file__).parent / "prompt.md").read_text()
 # What the user excludes (the Explore dialog's Exclude), theirs, kept in the data, never in the code: added at the end of
 # the prompt each time an agent connects.
-PROFILE_FILE = PROJECT_ROOT / os.environ["DATA_DIR"] / "explore_profile.json"
+PROFILE_FILE = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "explore_profile.json"
 # Tools are served by an in-process MCP server with this name; their full names are mcp__<name>__<tool>.
 TOOL_SERVER = "agent"
 # How much of a tool's input and result the history keeps. The agent itself gets them in full.
@@ -57,7 +54,7 @@ INPUT_CUT = 2000
 RESULT_CUT = 4000
 # The folder Claude Code runs in. It has no file tools, so this only decides where Claude Code keeps the
 # conversations: apart from the user's own Claude Code sessions for this repo.
-AGENT_HOME = PROJECT_ROOT / os.environ["DATA_DIR"] / "agent_home"
+AGENT_HOME = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "agent_home"
 # How large an agent's context gets (tokens) before Claude Code compacts it.
 AGENT_CONTEXT_CAP = "500000"
 

@@ -244,7 +244,7 @@ def update(your_repositories) -> str:
     words. ValueError or httpx.HTTPError when GitHub refuses. Runs in a thread."""
     account = your_repositories.github_account.load()
     if account is None:
-        return "Not signed in."
+        return "No GitHub account token."
     login = account["login"]
     profile = f"{login}/{login}"
     # Your noreply address, the one every commit of yours goes out with (github_account.py).

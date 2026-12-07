@@ -1,15 +1,21 @@
-# The live copy of Seraph, ~/seraph/current (deploy/install.sh puts this file in ~/.config/systemd/user). It never
-# starts by itself: ./live.sh starts it and shows its log, and Ctrl+C there stops it. deploy/switch.sh restarts it on
-# another release while it runs (Update); nothing else does, so a save in the dev copy never touches it.
+# The live copy of Seraph, ~/seraph/current (deploy/setup-server.sh puts this file in ~/.config/systemd/user). It starts
+# with the computer (enabled, with lingering on for its user). deploy/switch.sh restarts it on another release
+# (github_searcher/updates.py). Its log: journalctl --user -u seraph -f
 [Unit]
 Description=Seraph (the live copy, ~/seraph/current)
 After=network-online.target
 
 [Service]
 Environment=SERAPH_HOME=%h/seraph
-# uv, npm and node (making an update ready) are in ~/.local/bin.
+# uv (making an update ready) is in ~/.local/bin.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 WorkingDirectory=%h/seraph/current
 ExecStart=%h/seraph/current/.venv/bin/serve
-# A command the app left going in a VM (incus) can ignore the stop: Ctrl+C in ./live.sh doesn't wait long for it.
+# A command the app left going in a VM (incus) can ignore the stop: a stop doesn't wait long for it.
 TimeoutStopSec=20
+# Started again when it crashed. A stop (switch.sh, systemctl) leaves it stopped.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

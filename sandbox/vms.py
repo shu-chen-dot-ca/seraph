@@ -110,17 +110,14 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dotenv import load_dotenv
 
 from sandbox.vm import FREE_PAGE_REPORTING, MAX_DESKTOPS, PROFILE, VM, VMError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-VMS_DIR = PROJECT_ROOT / os.environ["DATA_DIR"] / "vms"
-GLOBAL_ENV_PATH = PROJECT_ROOT / os.environ["DATA_DIR"] / "global_env.json"
-# The update check's copy of the app sets check- in its .env (github_searcher/updates.py), so its VMs are apart.
+VMS_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "vms"
+GLOBAL_ENV_PATH = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "global_env.json"
+# The update check's copy of the app sets check- (github_searcher/updates.py), so its VMs are apart.
 VM_PREFIX = os.environ.get("SANDBOX_VM_PREFIX", "sandbox-")
 # The VM that builds the image may have the same prefix but is not one of ours.
 BUILD_VM = "session-image-build"

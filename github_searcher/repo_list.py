@@ -47,13 +47,10 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 UNDO_LIMIT = 100
 # Only the last few undo/redo steps go into the file: with a long list, all UNDO_LIMIT copies
 # make it tens of MB, written on every change. The others last until the backend restarts.

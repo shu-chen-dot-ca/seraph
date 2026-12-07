@@ -17,7 +17,7 @@
 
 ## GitHub
 
-These pages read GitHub with your own sign-in. Every button that changes something asks first.
+These pages read GitHub with your account's token. Every button that changes something asks first.
 
 | Page | |
 |---|---|
@@ -27,7 +27,7 @@ These pages read GitHub with your own sign-in. Every button that changes somethi
 | **Pull requests**, **Issues** | Yours, on other people's projects, with the full thread: reviews, code comments, checks, commits and files. Each thread's agent mode is **Drafts** or **Off**. |
 | **Tasks** | Agent work grouped by issue: the issue, the work, the drafts, the pull request |
 | **Your repositories**, **Starred** | Code, Issues, Pull requests, Commits and Actions |
-| **Account** | **Sign in with GitHub**, or **Use a token instead** |
+| **Account** | Your account's classic token: **Connect**, **Disconnect** |
 
 ## Workspace
 
@@ -55,4 +55,4 @@ Your own repositories, developed one small issue at a time: see [Workflow](workf
 
 ## Sherpa
 
-The round button at the bottom right of every page opens **Sherpa**, a chat that does things in the app for you, many at once: "remove every issue opened more than 30 days ago" is one message instead of thirty clicks. It reads what the pages show and uses the same actions as the buttons, so list changes can be undone as usual. It never sends anything to GitHub (Approve, comments and PR actions stay yours), never touches your sign-in, updates or secrets, and asks in the chat before something that can't be undone.
+The round button at the bottom right of every page opens **Sherpa**, a chat that does things in the app for you, many at once: "remove every issue opened more than 30 days ago" is one message instead of thirty clicks. It reads what the pages show and uses the same actions as the buttons, so list changes can be undone as usual. It never sends anything to GitHub (Approve, comments and PR actions stay yours), never touches your account's token, updates or secrets, and asks in the chat before something that can't be undone.

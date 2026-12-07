@@ -109,7 +109,6 @@ from pathlib import Path
 
 import httpx
 from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, ResultMessage, create_sdk_mcp_server, query
-from dotenv import load_dotenv
 
 from github_searcher.agent.github_tools import GithubTools
 from github_searcher import secret_vault, token_usage
@@ -120,10 +119,8 @@ from github_searcher.search import get_readme, get_repository, search_repositori
 from github_searcher.token_balancer import BALANCER
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 # The default profile, its types' searches written by hand so the first run needs no planning.
 # Who started this backend: with reload, the `uv run serve` process that watches the code (backend/serve.py). It stays
 # through every reload and is new each time the user starts the backend, so its pid and start time (a pid can be used

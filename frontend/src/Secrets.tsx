@@ -1,8 +1,7 @@
 /*
 Settings → Secrets: the tokens the app needs (GitHub tokens for search, the agents' Claude Code token and Fix all's), and
-where the app's secrets are kept (those tokens, your GitHub sign-in and the sign-in app's client secret), with Move
-secrets to AWS Secrets Manager (github_searcher/secret_vault.py has how it works). A token is pasted here and never
-shown again: only its last 4 characters.
+where the app's secrets are kept (github_searcher/secret_vault.py has how it works; your GitHub account's token is set
+in Account). A token is pasted here and never shown again: only its last 4 characters.
 
 GitHub tokens: one row per token, Remove, and Add for a new one. Claude Code tokens (the agents', one per Claude
 account): one row per token with its name (yours, so you know which account it belongs to; changed in place, saved when
@@ -11,10 +10,9 @@ Claude reported (with when it resets), Remove, and a name and a token to Add one
 on the one in use (to the next one), from each agent's next turn on. Claude Code token (Fix all): one field, Save puts the pasted token in (or replaces the one
 there), Remove takes it out; without one, Fix all uses the agents' token in use. A new GitHub token is used at once.
 
-On this computer: the names in data/, and a form for an AWS access key (ID, secret, region). Move secrets puts them in
-AWS, checks AWS kept them, and only then removes them from this computer; the access key goes in the system keyring. In
-AWS: the secret's name and region, Open in AWS (its page in the AWS console), the names it holds, and, when some are
-still on this computer, Move secrets with the same key.
+On this computer: the names in data/. In AWS (python -m github_searcher.secret_vault sets a computer up for it): the
+secret's name and region, Open in AWS (its page in the AWS console), the names it holds, and the names still in data/
+when some are.
 
 GET /api/secrets each time Settings opens; every change answers with it again.
 */
@@ -27,7 +25,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/live";
-import { timeAgo } from "@/lib/utils";
 
 type Status = {
   kind: "computer" | "aws";
@@ -37,7 +34,6 @@ type Status = {
   // Only with aws.
   region?: string;
   secret_name?: string;
-  moved_at?: string;
   names?: string[];
   console_url?: string;
   // The agents' Claude Code tokens: the one in use, your names for them, and the usage limit Claude last reported on each.
@@ -50,10 +46,6 @@ const FIX_ALL_TOKEN = { name: "CLAUDE_CODE_OAUTH_TOKEN_VM", label: "Claude Code 
 export default function Secrets(props: { open: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
-  const [accessKeyId, setAccessKeyId] = useState("");
-  const [secretAccessKey, setSecretAccessKey] = useState("");
-  const [region, setRegion] = useState("us-east-1");
-  const [moving, setMoving] = useState(false);
   // What is pasted in each token field, by name ("github" for a new GitHub token), until it is saved.
   const [pasted, setPasted] = useState<Record<string, string>>({});
   // The field or row being saved or removed right now.
@@ -83,21 +75,6 @@ export default function Secrets(props: { open: boolean }) {
       setNaming({});
     };
   }, [props.open]);
-
-  async function move() {
-    setMoving(true);
-    setError("");
-    try {
-      const body = { access_key_id: accessKeyId, secret_access_key: secretAccessKey, region: region };
-      setStatus(await api<Status>("/api/secrets/move", { method: "POST", body: body }));
-      setAccessKeyId("");
-      setSecretAccessKey("");
-      toast.success("Secrets moved to AWS Secrets Manager. They are no longer on this computer.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-    setMoving(false);
-  }
 
   // Adds a GitHub token (key "github") or sets a Claude Code token (key: its name) from what is pasted in its field.
   async function saveToken(key: string) {
@@ -329,47 +306,10 @@ export default function Secrets(props: { open: boolean }) {
       )}
 
       {status !== null && status.kind === "computer" && (
-        <div className="space-y-2">
-          <p>
-            Kept on this computer, in <span className="font-mono text-xs">data/</span>
-            {status.on_disk.length > 0 && <span className="text-muted-foreground">: {status.on_disk.join(", ")}</span>}
-          </p>
-          <div className="space-y-1.5 rounded-lg border p-3">
-            <div>Move them to AWS Secrets Manager</div>
-            <Input
-              className="font-mono text-xs"
-              placeholder="Access key ID"
-              autoComplete="off"
-              spellCheck={false}
-              value={accessKeyId}
-              onChange={(event) => setAccessKeyId(event.target.value)}
-            />
-            <Input
-              className="font-mono text-xs"
-              placeholder="Secret access key"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={secretAccessKey}
-              onChange={(event) => setSecretAccessKey(event.target.value)}
-            />
-            <Input
-              className="font-mono text-xs"
-              placeholder="Region, e.g. us-east-1"
-              spellCheck={false}
-              value={region}
-              onChange={(event) => setRegion(event.target.value)}
-            />
-            <Button size="sm" onClick={move} disabled={moving || accessKeyId === "" || secretAccessKey === "" || region === ""}>
-              {moving && <Loader2 className="animate-spin" />}
-              Move secrets
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              Use an IAM user that may only use secrets named seraph/* (docs/security.md has the policy). Its key is kept in the system
-              keyring. The secrets leave data/ only once AWS has them.
-            </p>
-          </div>
-        </div>
+        <p>
+          Kept on this computer, in <span className="font-mono text-xs">data/</span>
+          {status.on_disk.length > 0 && <span className="text-muted-foreground">: {status.on_disk.join(", ")}</span>}
+        </p>
       )}
 
       {status !== null && status.kind === "aws" && (
@@ -385,18 +325,8 @@ export default function Secrets(props: { open: boolean }) {
               </a>
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {(status.names ?? []).join(", ")}. Moved {timeAgo(status.moved_at ?? "")}. The access key is in the system keyring.
-          </p>
-          {status.on_disk.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 text-warn">Still on this computer: {status.on_disk.join(", ")}</span>
-              <Button variant="outline" size="sm" onClick={move} disabled={moving}>
-                {moving && <Loader2 className="animate-spin" />}
-                Move secrets
-              </Button>
-            </div>
-          )}
+          <p className="text-xs text-muted-foreground">{(status.names ?? []).join(", ")}</p>
+          {status.on_disk.length > 0 && <p className="text-warn">Still on this computer: {status.on_disk.join(", ")}</p>}
         </div>
       )}
     </section>

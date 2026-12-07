@@ -1,58 +1,55 @@
 # Setup
 
-## Requirements
+Seraph runs on a server: a plain Debian computer that stays on. Your own computer is for development (`./run.sh`). Every token lives in [AWS Secrets Manager](security.md#secrets-in-aws-secrets-manager), so a computer only needs one AWS access key.
 
-- **Linux with systemd.** Developed on Fedora 44.
-- **[Incus](https://linuxcontainers.org/incus/) with KVM virtual machines.** Developed on Incus 6.23. Your user needs to be in the `incus-admin` group.
-- **Python 3.14 with [uv](https://docs.astral.sh/uv/)**, and **Node.js 22+ with npm**.
-- **Memory.** Each VM and each image build takes 8 GB, and Seraph always keeps 8 GB free.
-- **A Claude Code token** for the agents. Make one with `claude setup-token`.
-- **GitHub tokens for reading.** Read access to public repos is enough. More tokens, ideally from different accounts, make searches faster.
+## What you need
 
-## 1. Incus
+| | Where it comes from |
+|---|---|
+| **AWS access key** and its **region** | AWS console → IAM → Users → **Create user** (no console access), with the [inline policy](security.md#secrets-in-aws-secrets-manager). Then the user → **Security credentials** → **Create access key** → *Application running outside AWS*. The region is where the secret goes, e.g. `us-east-1`. |
+| **GitHub token** for your account | [New classic token](https://github.com/settings/tokens/new?scopes=repo,workflow,read:org,gist,notifications,user,delete_repo&description=Seraph), scopes already ticked. Pull requests and comments go out as this account. It must be classic: GitHub doesn't let fine-grained tokens open pull requests on other people's projects. |
+| **GitHub tokens** for searches | Optional. Classic tokens with no scopes, ideally from other accounts: more of them make searches faster. Without one, searches use your account's token. |
+| **Claude Code token** | `claude setup-token` on any computer with Claude Code, one per Claude account. A second one for Fix all is optional. |
+| **The server** | Debian 12 or 13 with virtualization on in the BIOS (`/dev/kvm`), a user with sudo, and SSH. Each VM takes 8 GB of memory and Seraph keeps 8 GB free. |
 
-Seraph needs a bridge, `sandboxbr0`, that blocks traffic to your computer and your local network, and a profile, `sandbox`, that uses it:
+The first time, you type the tokens in once. After that they come from AWS, so another computer asks only for the AWS key.
 
-```bash
-incus network acl create sandbox-egress
-incus network acl rule add sandbox-egress egress action=reject \
-  destination=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,0.0.0.0/8,127.0.0.0/8,224.0.0.0/4,240.0.0.0/4
+## Server
 
-incus network create sandboxbr0 ipv4.nat=true ipv6.address=none \
-  security.acls=sandbox-egress \
-  security.acls.default.egress.action=allow \
-  security.acls.default.ingress.action=allow
-
-incus profile create sandbox
-incus profile device add sandbox eth0 nic network=sandboxbr0 name=eth0
-incus profile device add sandbox root disk pool=default path=/
-```
-
-## 2. Configure
+From a clone of this repo:
 
 ```bash
-cp .env.example .env
+scp deploy/setup-server.sh you@server:
+ssh -t you@server bash setup-server.sh owner/name      # this repo on GitHub
 ```
 
-| Variable | Default | |
-|---|---|---|
-| `BACKEND_PORT` | `8001` | The backend's port, on 127.0.0.1 only |
-| `DATA_DIR` | `data` | Everything Seraph keeps |
-| `SERAPH_REPO` | | This repo on GitHub (owner/name), for updates and Fix all. `deploy/install.sh` sets it. |
+[`deploy/setup-server.sh`](../deploy/setup-server.sh) installs what Seraph needs (Incus from Zabbly, Node.js 22, uv), sets up the VMs' network, installs the latest release in `~/seraph`, asks for the AWS key and any token AWS doesn't have yet, and starts Seraph as a service that starts with the server. Running it again is safe.
 
-The tokens aren't in `.env`: add them in Seraph, under Settings → Secrets (step 4).
+The repo needs one release first: every push to `main` that passes CI is one ([Live copy](live-copy.md)).
 
-## 3. Run
+Open it from your own computer:
 
 ```bash
-./run.sh      # http://localhost:5173, reloads as you edit, Ctrl+C stops
+ssh -L 8001:127.0.0.1:8001 you@server      # then http://localhost:8001
 ```
 
-## 4. First steps
+The log: `journalctl --user -u seraph -f` on the server.
 
-1. **Settings → Secrets.** Add your GitHub tokens (more tokens, ideally from different accounts, make searches faster), the Claude Code token, and a second Claude Code token for Fix all.
-2. **VMs → Images → New image → Save and build**, then **Make default**.
-3. **VMs → New VM.**
-4. **GitHub → Account → Sign in with GitHub.** The page walks you through registering an OAuth App once. Until you sign in, Approve works but nothing is sent.
-5. **Explore → Profile**, then **Start**. Approve the repos you like.
-6. **Issues → Assign.** Then watch the agent on the VM page or in its chat.
+## Your computer
+
+Linux with systemd, [Incus](https://linuxcontainers.org/incus/) with KVM (the same network as the script sets up), [uv](https://docs.astral.sh/uv/) and Node.js 22+.
+
+```bash
+uv run python -m github_searcher.secret_vault      # once: the same AWS key, nothing else when AWS has the tokens
+./run.sh                                           # http://localhost:5173, reloads as you edit, Ctrl+C stops
+```
+
+It runs on its own data (`~/seraph/data`) and VMs, with the same tokens as the server. Keep Automation off here, or both copies work on the same issues.
+
+## First steps
+
+1. **Virtual machines → Images → New image → Save and build**, then **Make default**.
+2. **Virtual machines → New VM.**
+3. **Settings → Automation**, then the Explore and Repositories cards.
+
+Tokens change in Settings: **Account** for your account's token, **Secrets** for the rest. Both write to AWS.

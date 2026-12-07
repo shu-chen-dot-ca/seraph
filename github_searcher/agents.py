@@ -187,7 +187,6 @@ import traceback
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from dotenv import load_dotenv
 
 from github_searcher import search, secret_vault
 from github_searcher.agent.agent import AGENT_HOME, Agent
@@ -199,10 +198,8 @@ from sandbox.images import load_inventory
 from sandbox.vms import INCUS_DIR, VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
-DATA_DIR = PROJECT_ROOT / os.environ["DATA_DIR"]
+DATA_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data"))
 # Reminders in a row, with no change to the agent's jobs or queue place, before the app stops reminding.
 MAX_NUDGES = 2
 # The user's messages that may wait for their turn at once.
@@ -327,7 +324,7 @@ class Agents:
         self.crashes = crashes
         # What went wrong in how the app made agents work, as they report it (problems.py): backend/shared.py puts it here.
         self.problems = None
-        # The user's repositories and GitHub account, read with their sign-in: their login and noreply address.
+        # The user's repositories and GitHub account, read with their account's token: their login and noreply address.
         self.your_repositories = your_repositories
         # Each agent's own folder (github_searcher/artifacts.py). A change in one shows in the agent list (artifacts_stamp).
         self.artifacts = artifacts
@@ -1409,7 +1406,7 @@ class Agents:
         DeskcommCRM#4511 only said "Refs #4495", the issue stayed free, and our agent ran five more hours of checks before
         it found the PR at its draft."""
         # Assigned to the user is never someone else taking it (often their claim going through). Without the user's
-        # sign-in the app can't tell who they are: for a job whose claim the user approved, any assignee counts as them.
+        # account token the app can't tell who they are: for a job whose claim the user approved, any assignee counts as them.
         claimed = [draft["job"] for draft in self.inbox.list() if draft["kind"] == "comment" and draft["status"] == "approved"]
         account = self.your_repositories.github_account.status()
         login = None

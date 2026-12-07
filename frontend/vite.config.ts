@@ -3,12 +3,12 @@ import path from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig } from "vite";
 
 // This repo on GitHub, for the header's link (App.tsx), from git's origin remote: no account name written in the code.
 // git@github.com:owner/name.git and https://github.com/owner/name.git both become https://github.com/owner/name.
-// "" when there is no origin remote, or it isn't on GitHub: the header has no link then. A release of the live copy
-// (deploy/) isn't a git checkout: SERAPH_REPO from its .env (owner/name) gives the link there.
+// "" when there is no origin remote, or it isn't on GitHub: the header has no link then. A release's page is built by CI,
+// in a checkout, so it has the link too.
 let repoUrl = "";
 try {
   const remote = execSync("git remote get-url origin", { cwd: import.meta.dirname, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -18,15 +18,13 @@ try {
   // Not a git checkout, or no origin remote.
 }
 
-export default defineConfig(({ mode }) => {
-  // Read BACKEND_PORT and SERAPH_REPO from the project's .env (one folder up), the same file the backend reads. Only
-  // BACKEND_* and SERAPH_* variables are loaded.
-  const env = loadEnv(mode, "..", ["BACKEND_", "SERAPH_"]);
-  const backendPort = env.BACKEND_PORT || "8000";
+export default defineConfig(() => {
+  // The backend's port (backend/serve.py), or BACKEND_PORT when it runs on another one.
+  const backendPort = process.env.BACKEND_PORT || "8001";
 
   return {
     plugins: [react(), tailwindcss()],
-    define: { __REPO_URL__: JSON.stringify(repoUrl !== "" || !env.SERAPH_REPO ? repoUrl : `https://github.com/${env.SERAPH_REPO}`) },
+    define: { __REPO_URL__: JSON.stringify(repoUrl) },
     resolve: {
       // "@/live" means "src/live", the same alias tsconfig.json declares.
       alias: { "@": path.resolve(import.meta.dirname, "src") },

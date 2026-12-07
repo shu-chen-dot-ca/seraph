@@ -68,19 +68,16 @@ import urllib.request
 from pathlib import Path
 
 import yaml
-from dotenv import load_dotenv
 
 from sandbox.agent.computer_use import Computer
 from sandbox.vm import NO_DESKTOP_FILE, NOVNC_PORT, PROFILE, TERMINAL_PORT, VM, VMError, VNC_PORT
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# override: the backend reloads itself on code changes, and .env changes should apply then too.
-load_dotenv(PROJECT_ROOT / ".env", override=True)
 
 BASE_LAYER = PROJECT_ROOT / "sandbox" / "image" / "base_layer.sh"
-BUILT_DIR = PROJECT_ROOT / os.environ["DATA_DIR"] / "images" / "built"
+BUILT_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "images" / "built"
 # What every new image.yaml starts as (without system and desktop): the user's, built in the Defaults tab.
-DEFAULTS_FILE = PROJECT_ROOT / os.environ["DATA_DIR"] / "images" / "defaults.yaml"
+DEFAULTS_FILE = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "images" / "defaults.yaml"
 # The builder VM of image <name> is BUILDER_PREFIX + name. Not named like the app's VMs (sandbox/vms.py VM_PREFIX), so the
 # VM list never picks it up.
 BUILDER_PREFIX = "image-build-"

@@ -2,7 +2,7 @@
 
 Every router imports what it needs from here, so all of them work on the same lists (and the facts, difficulty and
 signals about their issues and repos), Explore, jobs, the inbox, your GitHub account (which sends the drafts as you),
-your PRs on GitHub and how each stands, with the agent that follows each, your repositories (read with your sign-in,
+your PRs on GitHub and how each stands, with the agent that follows each, your repositories (read with your account's token,
 for cloning and for knowing which repos are yours), VMs, their images (and the images' agents), the VM queue, the
 agents' artifacts, agents, the tokens the agents used, updates (the live copy's new
 releases), the app's own errors and the Feedback page's list. The order matters: the Issues list asks jobs which
@@ -75,4 +75,4 @@ BALANCER.problems = problems
 token_usage = TokenUsage()
 updates = Updates(github_account, crashes)
 # Fix problems: the daily run that fixes the problems, pushes the fixes and releases the app (Settings).
-problem_fixes = ProblemFixes(problems, github_account, updates, vms, queue)
+problem_fixes = ProblemFixes(problems, github_account, vms, queue)

@@ -7,12 +7,12 @@ would keep writing to data/ with the code from when it started.
 """
 
 import os
-from pathlib import Path
 
 import uvicorn
-from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
+# The backend's port, on 127.0.0.1 only. BACKEND_PORT in the environment: a release's check runs on its own
+# (github_searcher/updates.py).
+PORT = int(os.environ.get("BACKEND_PORT", "8001"))
 
 
 def main() -> None:
@@ -21,4 +21,4 @@ def main() -> None:
     reload = os.environ.get("SERAPH_HOME", "") == ""
     # A restart waits at most this long for open connections: a browser that stopped reading its live feed (a dead tab
     # behind the dev server's proxy) would otherwise hold every reload up forever.
-    uvicorn.run("backend.app:app", host="127.0.0.1", port=int(os.environ["BACKEND_PORT"]), reload=reload, timeout_graceful_shutdown=10)
+    uvicorn.run("backend.app:app", host="127.0.0.1", port=PORT, reload=reload, timeout_graceful_shutdown=10)
