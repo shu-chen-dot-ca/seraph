@@ -6,7 +6,7 @@ and one comment (whose it is, before you delete it).
 
 Every request goes through token_balancer.py, which spreads them over the team's tokens, paces
 them and waits out rate limits. Errors come back as httpx.HTTPStatusError, as before. The thread pop-up's reads take
-own_token for one of your repositories, which may be private: they go with your sign-in then (token_balancer.py).
+own_token for one of your repositories, which may be private: they go with your account's token then (token_balancer.py).
 """
 
 import re

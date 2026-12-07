@@ -18,7 +18,7 @@ import json
 import httpx
 import pytest
 
-from github_searcher import github_account
+from github_searcher import github_account, secret_vault
 from github_searcher import inbox as inbox_module
 from github_searcher import jobs as jobs_module
 from github_searcher.github_account import GithubAccount, SendError
@@ -29,7 +29,7 @@ PROJECT = "owner/proj"
 FORK = "sam-example/proj"
 ISSUE = "owner/proj#12"
 PR = "owner/proj#40"
-ACCOUNT = {"token": "not-a-real-token", "login": "sam-example", "id": 1234, "name": "Sam Example", "scopes": ["repo"], "connected_at": "2026-11-01T00:00:00+00:00"}
+ACCOUNT = {"token": "not-a-real-token", "login": "sam-example", "id": 1234, "name": "Sam Example", "scopes": ["repo"], "connected_at": "2026-11-01T00:00:00+00:00", "token_end": "oken"}
 YOU = {"name": "Sam Example", "email": "1234+sam-example@users.noreply.github.com"}
 SIGNED_OFF = "Signed-off-by: Sam Example <1234+sam-example@users.noreply.github.com>"
 # The VM's own git identity, the way an agent set it before it was told the user's (LMCache#6430).
@@ -124,12 +124,13 @@ def jobs(tmp_path, monkeypatch):
 
 @pytest.fixture
 def account(tmp_path, monkeypatch, inbox, jobs):
-    """Signed in as sam-example (github_account.json in a temporary folder), with the Inbox and the jobs. httpx.get, the
+    """Connected as sam-example (its token in the vault, github_account.json in a temporary folder), with the Inbox and the jobs. httpx.get, the
     assignment check's call, fails the test unless the test answers it. The issue a new PR fixes, read again right before
     it goes out, is owner/proj#12: open, and nobody else's PR says it fixes it."""
     monkeypatch.setattr(github_account, "DATA_DIR", tmp_path)
     monkeypatch.setattr(github_account, "EVIDENCE_DIR", tmp_path / "evidence")
     (tmp_path / "github_account.json").write_text(json.dumps(ACCOUNT))
+    monkeypatch.setattr(secret_vault, "VALUES", {"GITHUB_ACCOUNT_TOKEN": ACCOUNT["token"]})
     monkeypatch.setattr(httpx, "get", lambda *args, **kwargs: pytest.fail("Nothing may reach GitHub here."))
 
     def issue_facts(owner, repo, number):
@@ -186,11 +187,11 @@ def client(github):
 # What send() holds back
 
 
-def test_not_signed_in(account, inbox, tmp_path):
-    (tmp_path / "github_account.json").unlink()
+def test_not_connected(account, inbox, monkeypatch):
+    monkeypatch.setattr(secret_vault, "VALUES", {})
     draft = inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Done.", target=PR)
 
-    with pytest.raises(SendError, match="Sign in with GitHub first"):
+    with pytest.raises(SendError, match="Add your GitHub account's token first"):
         account.send(draft["id"])
 
 

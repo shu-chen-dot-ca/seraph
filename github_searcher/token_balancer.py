@@ -33,7 +33,7 @@ live feed knows when to send it. prime() asks GitHub for every quota once (/rate
 the bars are right before the first request of a kind.
 
 own_token: a request about one of your repositories (the GitHub tab's thread pop-up, which may show a private one) goes
-with your own sign-in's token instead (github_searcher/your_repositories.py), sent as it is: not spread, paced or
+with your account's token instead (github_searcher/your_repositories.py), sent as it is: not spread, paced or
 counted in the bars, since the search tokens can't see private repos.
 
     response = BALANCER.request("GET", "https://api.github.com/search/issues", params={"q": q})
@@ -292,7 +292,7 @@ class TokenBalancer:
                 self.version += 1
 
     def status(self) -> dict:
-        """Per kind: waiting requests, and per token (by its .env name, never its value) what is left, its limit,
+        """Per kind: waiting requests, and per token (by its name in the vault, never its value) what is left, its limit,
         when the quota fills up again and until when it is paused (wall-clock ISO times, None when not so).
         A quota whose reset time has passed is shown full: GitHub has filled it, it just wasn't used since.
         """
