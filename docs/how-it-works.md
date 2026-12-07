@@ -101,4 +101,4 @@ When something goes wrong because of how the app made an agent work (a rule or t
 
 Where the repo's Comments or Pull requests setting is on, an agent can also take back what it sent itself: delete its own comment, close its own PR, or drop its newest commits from its own PR.
 
-Once a PR of yours is merged or closed, its branch in your fork is deleted by itself. A fork that nothing uses anymore (no open PR from it, no branch left in it, no job on its project) is deleted too, so your account doesn't fill up with forks; the next PR to that project makes it again. This needs the delete_repo permission: the GitHub tab's Account page asks you to sign in again once.
+Once a PR of yours is merged or closed, its branch in your fork is deleted by itself. A fork that nothing uses anymore (no open PR from it, no branch left in it, no job on its project) is deleted too, so your account doesn't fill up with forks; the next PR to that project makes it again. This needs the delete_repo scope on your account's token (Settings → Account shows its scopes).
