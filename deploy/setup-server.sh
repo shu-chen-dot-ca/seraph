@@ -128,7 +128,7 @@ for i in $(seq 120); do
         echo "Seraph $(cat "$LIVE/current/VERSION") runs on this computer at http://127.0.0.1:$PORT."
         # This computer's address on its network: the one its traffic to the internet leaves from.
         ADDRESS=$(ip -4 route get 1.1.1.1 | grep -oP 'src \K\S+')
-        echo "From your own computer: ssh -N -L 8080:127.0.0.1:$PORT $USER@$ADDRESS, then open http://localhost:8080"
+        echo "From your own computer: ssh -N -L 8080:127.0.0.1:$PORT $USER@$ADDRESS, then open http://127.0.0.1:8080"
         echo "Its log: journalctl --user -u seraph -f"
         exit 0
     fi

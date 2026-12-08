@@ -30,7 +30,7 @@ The repo needs one release first: every push to `main` that passes CI is one ([L
 Open it from your own computer:
 
 ```bash
-ssh -N -L 8080:127.0.0.1:8001 you@server      # then http://localhost:8080
+ssh -N -L 8080:127.0.0.1:8001 you@server      # then http://127.0.0.1:8080
 ```
 
 The log: `journalctl --user -u seraph -f` on the server.

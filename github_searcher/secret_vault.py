@@ -349,9 +349,15 @@ def setup() -> None:
     aws = Path.home() / ".aws"
     if PROFILE not in boto3.Session().available_profiles:
         print("The AWS access key of an IAM user that may only use secrets named seraph/* (docs/security.md).")
-        key_id = input("Access key ID: ").strip()
-        key = getpass("Secret access key: ").strip()
-        region = input("Region (e.g. us-east-1): ").strip()
+        key_id = ""
+        while key_id == "":
+            key_id = input("Access key ID: ").strip()
+        key = ""
+        while key == "":
+            key = getpass("Secret access key: ").strip()
+        region = input("Region (Enter: us-east-1): ").strip()
+        if region == "":
+            region = "us-east-1"
         aws.mkdir(mode=0o700, exist_ok=True)
         descriptor = os.open(aws / "credentials", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(descriptor, "a") as file:
