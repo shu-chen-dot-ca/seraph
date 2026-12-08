@@ -16,3 +16,5 @@ __pycache__/
 # Runtime data (repos, issues, jobs, inbox, agents, VMs)
 data/
 save.sh
+# DPM: its own repo, kept here until it moves out
+dpm/
