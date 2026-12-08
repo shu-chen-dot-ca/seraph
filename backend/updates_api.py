@@ -18,6 +18,7 @@ The state reaches the browser through /api/live (topic "updates").
 """
 
 import asyncio
+import os
 import time
 
 from fastapi import APIRouter, HTTPException
@@ -94,8 +95,9 @@ async def switch_when_quiet(tag: str, restore: str) -> None:
 
 
 async def keep_updates() -> None:
-    """Runs as long as the backend, in the live copy only. A failed check shows its error in Settings → About."""
-    if HOME == "":
+    """Runs as long as the backend, in the live copy only. A failed check shows its error in Settings → About.
+    Under DPM (DPM_APP set, deploy.toml) DPM installs new releases instead."""
+    if HOME == "" or os.environ.get("DPM_APP", "") != "":
         return
     last = None
     while True:
