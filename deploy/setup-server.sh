@@ -4,7 +4,8 @@
 #
 # From a clone, copy it to the server, then run it there as the user Seraph runs as (it asks for sudo itself):
 #     scp deploy/setup-server.sh you@server:
-#     ssh -t you@server bash setup-server.sh owner/name     # this repo on GitHub
+#     ssh -t you@server bash setup-server.sh
+# It installs shu-chen-dot-ca/seraph; another copy of it on GitHub: bash setup-server.sh owner/name
 #
 # It asks for the AWS access key and region (only when ~/.aws has no [seraph] profile yet), then for each token the
 # vault doesn't have yet (github_searcher/secret_vault.py setup()). docs/setup.md says where each one comes from.
@@ -12,17 +13,13 @@
 # After it: ~/seraph/current -> releases/<tag>, ~/seraph/data, and the user service seraph (deploy/seraph.service) on
 # http://127.0.0.1:8001, started with the computer, installing new releases by itself (github_searcher/updates.py).
 set -euo pipefail
-REPO="${1:-}"
+REPO="${1:-shu-chen-dot-ca/seraph}"
 LIVE="$HOME/seraph"
 PORT=8001
 export PATH="$HOME/.local/bin:$PATH"
 
 if [[ "$(id -u)" == "0" ]]; then
     echo "Run it as the user Seraph runs as, not as root: it asks for sudo itself."
-    exit 1
-fi
-if [[ ! -e "$LIVE/current" && "$REPO" != */* ]]; then
-    echo "Give this repo on GitHub: bash setup-server.sh owner/name"
     exit 1
 fi
 if [[ ! -e /dev/kvm ]]; then
@@ -32,7 +29,8 @@ fi
 
 echo "== Packages"
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl git gnupg lsof python3 tar
+# openssh-server: the page is opened from another computer through SSH (the end of this script).
+sudo apt-get install -y ca-certificates curl git gnupg lsof openssh-server python3 tar
 
 # Incus from Zabbly's repository: Debian's own is older than the one Seraph is made with.
 if ! command -v incus > /dev/null; then
@@ -97,7 +95,12 @@ if [[ ! -e "$LIVE/current" ]]; then
     rm -rf "$FOLDER"
     mkdir -p "$FOLDER/frontend/dist" "$LIVE/data"
     curl -fsSL "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz" | tar -xz --strip-components=1 -C "$FOLDER"
-    curl -fsSL "https://github.com/$REPO/releases/download/$TAG/frontend-dist.tar.gz" | tar -xz -C "$FOLDER/frontend/dist"
+    if ! curl -fsSL -o "$FOLDER/frontend-dist.tar.gz" "https://github.com/$REPO/releases/download/$TAG/frontend-dist.tar.gz"; then
+        echo "Release $TAG has no frontend-dist.tar.gz: it is older than CI's release job. A push to main that passes CI makes one."
+        exit 1
+    fi
+    tar -xzf "$FOLDER/frontend-dist.tar.gz" -C "$FOLDER/frontend/dist"
+    rm "$FOLDER/frontend-dist.tar.gz"
     (cd "$FOLDER" && uv sync --frozen --no-dev)
     echo "$TAG" > "$FOLDER/VERSION"
     ln -sfn "releases/$TAG" "$LIVE/current"
@@ -123,7 +126,9 @@ for i in $(seq 120); do
     if curl -sf "http://127.0.0.1:$PORT/api/health" > /dev/null; then
         echo
         echo "Seraph $(cat "$LIVE/current/VERSION") runs on this computer at http://127.0.0.1:$PORT."
-        echo "From your own computer: ssh -L $PORT:127.0.0.1:$PORT $USER@$(hostname), then open http://localhost:$PORT"
+        # This computer's address on its network: the one its traffic to the internet leaves from.
+        ADDRESS=$(ip -4 route get 1.1.1.1 | grep -oP 'src \K\S+')
+        echo "From your own computer: ssh -N -L 8080:127.0.0.1:$PORT $USER@$ADDRESS, then open http://localhost:8080"
         echo "Its log: journalctl --user -u seraph -f"
         exit 0
     fi

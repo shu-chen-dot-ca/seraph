@@ -20,7 +20,7 @@ From a clone of this repo:
 
 ```bash
 scp deploy/setup-server.sh you@server:
-ssh -t you@server bash setup-server.sh owner/name      # this repo on GitHub
+ssh -t you@server bash setup-server.sh
 ```
 
 [`deploy/setup-server.sh`](../deploy/setup-server.sh) installs what Seraph needs (Incus from Zabbly, Node.js 22, uv), sets up the VMs' network, installs the latest release in `~/seraph`, asks for the AWS key and any token AWS doesn't have yet, and starts Seraph as a service that starts with the server. Running it again is safe.
@@ -30,7 +30,7 @@ The repo needs one release first: every push to `main` that passes CI is one ([L
 Open it from your own computer:
 
 ```bash
-ssh -L 8001:127.0.0.1:8001 you@server      # then http://localhost:8001
+ssh -N -L 8080:127.0.0.1:8001 you@server      # then http://localhost:8080
 ```
 
 The log: `journalctl --user -u seraph -f` on the server.

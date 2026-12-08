@@ -357,6 +357,8 @@ def test_moving_into_target_remakes_the_notes(github, tmp_path):
     github["nodes"] = nodes
     strategy = make(github, matters=False)
     assert strategy["take"] == []
+    # Made just now: made at NOW, it would be due for being older than REFRESH_DAYS once the real date passes NOW.
+    strategy["made_at"] = datetime.now(UTC).isoformat()
     store.put("org/repo", strategy)
     assert not store.due("org/repo")
     store.set_matters("org/repo", True)
