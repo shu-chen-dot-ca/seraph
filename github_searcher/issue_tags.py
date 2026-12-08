@@ -348,7 +348,9 @@ class IssueTags:
             self.tags = json.loads(self.path.read_text())
         # Changed since the file was written, and when it was (flush).
         self.dirty = False
-        self.saved_at = 0.0
+        # As if written SAVE_SECONDS ago, so the first change is written at once. Not 0: monotonic() counts from the
+        # computer's start, which can be under SAVE_SECONDS ago (a fresh CI runner).
+        self.saved_at = time.monotonic() - SAVE_SECONDS
         # What the last read of each issue found of other people's open pull requests tied to it (see the top of this
         # file), "owner/name#n by login": backend/issues_api.py tells an agent with a job on it of each one. In memory only.
         self.open_prs = {}
