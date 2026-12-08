@@ -1,0 +1,24 @@
+# Seraph under DPM (github.com/shu-chen-dot-ca/dpm), for a server that runs it with `dpm add`. The live copy made by
+# deploy/setup-server.sh doesn't use this file: it still installs its own releases (github_searcher/updates.py), which
+# stay off under DPM (backend/updates_api.py).
+# The server needs what deploy/setup-server.sh installs (Incus, Node.js 22, uv) and the ~/.aws profile seraph.
+
+build = '''
+uv sync --frozen --no-dev
+cd frontend && npm ci --no-audit --no-fund && npm run build && cd ..
+echo "$DPM_VERSION" > VERSION
+'''
+
+# SERAPH_HOME: the live copy's settings (no reload, the built page). The check runs on a copy of data/ without VMs,
+# with nothing in the background (SERAPH_CHECK) and its own VM names.
+start = '''
+export DATA_DIR="$DPM_DATA" BACKEND_PORT="$PORT" SERAPH_HOME="$DPM_HOME/apps/$DPM_APP"
+if [ "$DPM_CHECK" = 1 ]; then export SERAPH_CHECK=1 SANDBOX_VM_PREFIX=check-; fi
+exec .venv/bin/serve
+'''
+
+port = 8001
+health = "/api/health"
+check_exclude = ["vms"]
+# Agents stop on SIGTERM (backend/app.py lifespan); a command left going in a VM doesn't hold the stop up.
+drain_timeout = 60
