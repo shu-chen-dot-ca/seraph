@@ -50,7 +50,15 @@ jobs:
       # --locked: fail when uv.lock doesn't match pyproject.toml, instead of quietly resolving new versions.
       - run: uv sync --locked
       - run: uv run python -m compileall -q github_searcher sandbox backend
-      - run: uv run pytest
+      # Each failing test is also an error on the run's page, a line each: anyone can read those without signing in,
+      # unlike the log.
+      - run: |
+          if ! uv run pytest -rfE > pytest.log 2>&1; then
+            cat pytest.log
+            grep -E '^(FAILED|ERROR) ' pytest.log | sed 's/^/::error::/'
+            exit 1
+          fi
+          cat pytest.log
 
   # The next patch after the highest v tag (v0.1.0 without one), with the commit titles since it as its notes and the
   # built page (frontend-dist.tar.gz) the live copy installs. The highest tag counts, never git's history, which
