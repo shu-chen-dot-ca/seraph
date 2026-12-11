@@ -348,7 +348,8 @@ class WorkTools:
         # line for the agent ("" when nobody). A claim and taking the issue refuse while it is set.
         self.threads_taken = {}
         # When someone other than the user last wrote on each issue or PR it read (owner/name#n, lower case): GitHub's
-        # time, None when nobody did. Our round there ends with it: one comment of ours until then (draft_comment, draft_pr).
+        # time, None when nobody did. Our round there ends with it: one comment of ours until then. draft_comment and
+        # draft_pr read it again from GitHub before they decide, and keep it here too.
         self.threads_other_at = {}
 
     def list(self) -> list:
@@ -1491,10 +1492,31 @@ class WorkTools:
                 return {"content": [{"type": "text", "text": text}], "is_error": True}
         # One comment of ours below a thread per round: once one is there or waits in the Inbox, with nothing anyone else
         # wrote after it, no other (grimmory#3112: an answer, then the push's comment saying the same). A new version's
-        # comment counts.
-        since = self.threads_other_at.get(target.lower())
+        # comment counts. Who wrote last is read from GitHub right now, every comment, review (when it was submitted) and
+        # comment on lines of code: an earlier read_issue may be an hour old, and tabularis#1727 and
+        # local-deep-research#10218 were refused with a maintainer's review after ours.
+        round_check = job["kind"] == "follow_up" and reply_to is None and not command
+        fresh = None
+        if round_check:
+            try:
+                fresh = await asyncio.to_thread(get_issue_in_full, name.split("/")[0], name.split("/")[1], int(target.split("#")[1]))
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {target}: {error}"}], "is_error": True}
+        login = (self.agents.your_repositories.github_account.status().get("login") or "").lower()
+        nodes = []
+        if fresh is not None:
+            nodes = fresh["comments"]["nodes"] + fresh.get("reviews", {"nodes": []})["nodes"]
+            for conversation in fresh.get("reviewThreads", {"nodes": []})["nodes"]:
+                nodes += conversation["comments"]["nodes"]
+        times = []
+        for node in nodes:
+            author = node["author"]["login"].lower() if node["author"] else "ghost"
+            if author != login:
+                times.append(node.get("submittedAt") or node["createdAt"])
+        since = max(times) if times else None
         ours = []
-        if job["kind"] == "follow_up" and reply_to is None:
+        if round_check:
+            self.threads_other_at[target.lower()] = since
             ours = self.agents.inbox.list()
         for each in ours:
             if each["status"] not in ["pending", "approved"] or each["title"].startswith("Bot command on "):
@@ -1950,8 +1972,9 @@ class WorkTools:
                 maintainer = role in MAINTAINERS or (role != "BOT" and author in data["mergers"])
                 by_user = login != "" and author.lower() == login.lower()
                 code = [{"path": comment["path"], "text": comment["body"]} for comment in review["comments"]["nodes"]]
+                # When it was submitted: one started before our comment and submitted after it is after it.
                 result["pr"]["reviews"].append({
-                    "at": review["createdAt"], "author": author, "role": role, "maintainer": maintainer, "by_user": by_user,
+                    "at": review.get("submittedAt") or review["createdAt"], "author": author, "role": role, "maintainer": maintainer, "by_user": by_user,
                     "state": review["state"], "text": review["body"], "on_code": code,
                 })
             # The conversations on lines of code, with their replies: a comment's id is what draft_comment's reply_to
@@ -2971,11 +2994,32 @@ class WorkTools:
             return {"content": [{"type": "text", "text": "replaces is for a new PR in place of an old one: leave pr and rebase out."}], "is_error": True}
         # A new version's body is posted below the PR: one comment of ours per round there (draft_comment). When ours
         # already speaks for it, with nothing anyone else wrote after it, the push goes without one. An older version
-        # still waiting doesn't count: this one replaces it.
-        since = None
+        # still waiting doesn't count: this one replaces it, and neither does a bot command (draft_comment). Who wrote last
+        # is read from GitHub right now (every comment, review and comment on lines of code), not left to an earlier
+        # read_issue: with none since a restart, every comment of ours ever counted, and tabularis#1727 and
+        # local-deep-research#10218 lost their push comments with a maintainer's review after ours.
+        round_check = pr is not None and args["body"].strip() != ""
+        fresh = None
+        if round_check:
+            try:
+                fresh = await asyncio.to_thread(get_issue_in_full, repo.split("/")[0], repo.split("/")[1], int(pr.split("#")[1]))
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {pr}: {error}"}], "is_error": True}
+        login = (self.agents.your_repositories.github_account.status().get("login") or "").lower()
+        nodes = []
+        if fresh is not None:
+            nodes = fresh["comments"]["nodes"] + fresh.get("reviews", {"nodes": []})["nodes"]
+            for conversation in fresh.get("reviewThreads", {"nodes": []})["nodes"]:
+                nodes += conversation["comments"]["nodes"]
+        times = []
+        for node in nodes:
+            author = node["author"]["login"].lower() if node["author"] else "ghost"
+            if author != login:
+                times.append(node.get("submittedAt") or node["createdAt"])
+        since = max(times) if times else None
         ours = []
-        if pr is not None and args["body"].strip():
-            since = self.threads_other_at.get(pr.lower())
+        if round_check:
+            self.threads_other_at[pr.lower()] = since
             ours = self.agents.inbox.list()
         for each in ours:
             if since is not None and datetime.fromisoformat(each["created_at"]) <= datetime.fromisoformat(since):
