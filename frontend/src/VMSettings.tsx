@@ -11,7 +11,8 @@ other views never see secrets): they come from GET /api/vms/{name}/settings, fet
 the names change (an agent can add or remove empty ones) unless you have unsaved edits. Once you save a value for an
 empty one, the agent that added it is told and carries on.
 
-CPU and memory change at any time with Apply. A stopped VM gets them at its next start, a running one right away when
+CPU and memory are any whole number in their ranges (GET /api/vms/options: up to this computer's own) and change at
+any time with Apply. A stopped VM gets them at its next start, a running one right away when
 Incus can change them live. What it can't shows "Applies on next restart" by Apply, with a Restart button there (it
 restarts at once, like the page's Restart; the start gives the VM the new numbers). Max desktops changes at any time: it is how many agents can work in the VM at the same time at most, each on its own desktop (screen, mouse,
 keyboard and home folder). Agents add desktops up to it, and the + and × above the desktop on the Overview add or
@@ -35,7 +36,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api, useLive, type VMOptions, type VMSettings as Settings } from "@/live";
 
@@ -45,10 +45,9 @@ export default function VMSettings(props: { name: string }) {
   const vms = useLive("vms");
   const vm = vms.find((each) => each.name === props.name);
   const [options, setOptions] = useState<VMOptions | null>(null);
-  // "" = not touched, so the select follows the live value.
-  const [cpus, setCpus] = useState("");
-  const [memory, setMemory] = useState("");
   // null = not touched, so the box follows the live value ("" is a cleared box).
+  const [cpus, setCpus] = useState<string | null>(null);
+  const [memory, setMemory] = useState<string | null>(null);
   const [maxDesktops, setMaxDesktops] = useState<string | null>(null);
   const [newName, setNewName] = useState(props.name);
   const [rows, setRows] = useState<EnvRow[]>([]);
@@ -65,7 +64,7 @@ export default function VMSettings(props: { name: string }) {
   useEffect(() => {
     api<VMOptions>("/api/vms/options")
       .then(setOptions)
-      .catch((err) => setError(`Could not load the CPU and memory choices: ${err instanceof Error ? err.message : err}`));
+      .catch((err) => setError(`Could not load the CPU and memory ranges: ${err instanceof Error ? err.message : err}`));
   }, []);
 
   // The env values: on open, after a save, and when the names change (unless you are editing them).
@@ -101,11 +100,16 @@ export default function VMSettings(props: { name: string }) {
   const savedCpus = vm.pending_cpus === null ? vm.cpus : vm.pending_cpus;
   const savedMemory = vm.pending_memory_gb === null ? vm.memory_gb : vm.pending_memory_gb;
   const pending = vm.pending_cpus !== null || vm.pending_memory_gb !== null;
-  const shownCpus = cpus === "" ? String(savedCpus) : cpus;
-  const shownMemory = memory === "" ? String(savedMemory) : memory;
+  const shownCpus = cpus === null ? String(savedCpus) : cpus;
+  const shownMemory = memory === null ? String(savedMemory) : memory;
   const resourcesChanged = shownCpus !== String(savedCpus) || shownMemory !== String(savedMemory);
-  const cpuChoices = options === null ? [vm.cpus] : options.cpus;
-  const memoryChoices = options === null ? [vm.memory_gb] : options.memory_gb;
+  // Whole numbers in their ranges; before the ranges are loaded, the backend says when one is out.
+  let cpusValid = Number.isInteger(Number(shownCpus)) && Number(shownCpus) >= 1;
+  let memoryValid = Number.isInteger(Number(shownMemory)) && Number(shownMemory) >= 1;
+  if (options !== null) {
+    cpusValid = cpusValid && Number(shownCpus) >= options.cpus_min && Number(shownCpus) <= options.cpus_max;
+    memoryValid = memoryValid && Number(shownMemory) >= options.memory_gb_min && Number(shownMemory) <= options.memory_gb_max;
+  }
   const shownMaxDesktops = maxDesktops === null ? String(vm.max_desktops) : maxDesktops;
   const maxDesktopsValid = Number.isInteger(Number(shownMaxDesktops)) && Number(shownMaxDesktops) >= 1;
   const maxDesktopsChanged = shownMaxDesktops !== String(vm.max_desktops);
@@ -132,8 +136,8 @@ export default function VMSettings(props: { name: string }) {
         method: "PUT",
         body: { cpus: Number(shownCpus), memory_gb: Number(shownMemory) },
       });
-      setCpus("");
-      setMemory("");
+      setCpus(null);
+      setMemory(null);
       // When some of it waits for a restart, the line by Apply says so.
       if (stopped) {
         toast.success(`${vmName} gets ${shownCpus} CPUs and ${shownMemory} GB on its next start.`);
@@ -265,39 +269,36 @@ export default function VMSettings(props: { name: string }) {
           <h2 className="mb-1.5 border-b pb-1 font-semibold">Resources</h2>
           <div className="grid grid-cols-[140px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
             <label className="text-muted-foreground">CPUs</label>
-            <Select value={shownCpus} onValueChange={setCpus}>
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {cpuChoices.map((count) => (
-                  <SelectItem key={count} value={String(count)}>
-                    {count} {count === 1 ? "CPU" : "CPUs"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Input
+              type="number"
+              className="w-28"
+              min={options === null ? 1 : options.cpus_min}
+              max={options === null ? undefined : options.cpus_max}
+              value={shownCpus}
+              aria-invalid={!cpusValid}
+              onChange={(event) => setCpus(event.target.value)}
+            />
 
             <label className="text-muted-foreground">Memory</label>
-            <Select value={shownMemory} onValueChange={setMemory}>
-              <SelectTrigger className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {memoryChoices.map((gb) => (
-                  <SelectItem key={gb} value={String(gb)}>
-                    {gb} GB
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                className="w-28"
+                min={options === null ? 1 : options.memory_gb_min}
+                max={options === null ? undefined : options.memory_gb_max}
+                value={shownMemory}
+                aria-invalid={!memoryValid}
+                onChange={(event) => setMemory(event.target.value)}
+              />
+              <span className="text-muted-foreground">GB</span>
+            </div>
 
             <label className="text-muted-foreground">Disk</label>
             <span className="tabular-nums">{vm.disk_gb} GB</span>
 
             <span />
             <div className="flex items-center gap-2">
-              <Button size="sm" onClick={applyResources} disabled={!resourcesChanged || busy !== ""}>
+              <Button size="sm" onClick={applyResources} disabled={!resourcesChanged || !cpusValid || !memoryValid || busy !== ""}>
                 {busy === "resources" && <Loader2 className="animate-spin" />}
                 Apply
               </Button>
