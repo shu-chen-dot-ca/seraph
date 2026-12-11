@@ -2263,7 +2263,7 @@ class Agents:
                         f"{vm_record.name}'s disk is nearly full: {disk_free_gb:.1f} GB free of {disk_gb:.0f} GB. Nobody new "
                         f"gets a desktop there until {ROOM_DISK_GB} GB are free, and runs fail for lack of room. Free what you "
                         "can in your own home now, then go on: the folders of jobs that are over (a PR merged or closed, a job "
-                        "cancelled, or a repo vms_list marks with no open job: the clone, its builds and environments), with "
+                        "cancelled, or a repo vms_list marks with no open job or PR: the clone, its builds and environments), with "
                         "their notes (vm_note_remove), and caches that fill again by themselves (~/.cache/pip, ~/.cache/uv, "
                         "~/.npm/_cacache, ~/.local/share/pnpm/store, ~/.cache/go-build, ~/.cargo/registry/cache). Never "
                         "another desktop's home, a folder a run works in, ~/.cache/sandbox-runs (the app's), or Docker's images."

@@ -938,7 +938,7 @@ class WorkTools:
                 "cloned and built, a service configured, what was added on top), oldest first, each with its id, who wrote "
                 "it, when, and on which desktop. Notes come in full for the repos of your jobs that aren't over and for the "
                 "whole VM (the user's, and those naming no repo of a job); other repos with notes are only listed, with "
-                "their desktops and whether any job is still open for them. repo (owner/name): that repo's notes on every "
+                "their desktops and whether any job or PR of ours is still open for them. repo (owner/name): that repo's notes on every "
                 "VM, in full. Use it to pick the VM that suits your jobs (choose_vm). You can't make VMs; only the user can.",
                 {"type": "object", "properties": {"repo": {"type": "string"}}, "required": []},
             )(self.vms_list),
@@ -4115,13 +4115,30 @@ class WorkTools:
         # it. In full: the notes for the repos of its jobs that aren't over, and the VM-wide ones (the user's, and those
         # naming no repo any job was for). The rest only as which repos, on which desktops, and whether any job is still
         # open for them. With repo: that repo's notes on every VM, in full.
+        # "no open job" tells an agent on a low disk it may delete that repo's folder (watch_room), so it follows the
+        # app's own clean_disks rule (agents.py): a repo is busy while any job for it isn't over (paused and waiting
+        # ones count; by its repo, thread or issue) or any PR of ours there is open, matched by name, not owner (a
+        # moved or renamed owner, or a clone of a fork, is the same folder). 12-10: a repo whose open PR had no job
+        # open at that moment was marked, and an agent deleted its 11 GB clone. PRs unknown: no repo is marked.
         known = set()
         busy = set()
         for job in await asyncio.to_thread(self.agents.jobs.list):
             if job["repo"]:
                 known.add(job["repo"].lower())
-            if job["repo"] and job["status"] not in CLOSED_STATUSES:
-                busy.add(job["repo"].lower())
+            if job["status"] in CLOSED_STATUSES:
+                continue
+            for name in [job.get("repo"), (job.get("thread") or "").split("#")[0], (job.get("issue") or "").split("#")[0]]:
+                if name:
+                    busy.add(name.split("/")[-1].lower())
+        prs_known = True
+        try:
+            tracking = json.loads((DATA_DIR / "pr_tracking.json").read_text())
+        except (OSError, ValueError):
+            tracking = {}
+            prs_known = False
+        for pr in tracking.get("prs", {}).values():
+            if pr["state"] == "open":
+                busy.add(pr["repo"].split("/")[-1].lower())
         mine = set()
         for job in self.agents.jobs.for_agent(self.agent_id):
             if job["repo"] and job["status"] not in CLOSED_STATUSES:
@@ -4162,8 +4179,8 @@ class WorkTools:
             for name in sorted(others):
                 numbers = ", ".join(str(number) for number in sorted(number for number in others[name] if number is not None))
                 line = f"{name} (desktop {numbers})" if numbers else name
-                if name not in busy:
-                    line += ", no open job"
+                if prs_known and name.split("/")[-1] not in busy:
+                    line += ", no open job or PR"
                 other_repos.append(line)
             disk_used_gb = vm_record.usage["disk_used_gb"]
             status = vm_record.status
