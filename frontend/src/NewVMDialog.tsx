@@ -1,10 +1,11 @@
 /*
-The New VM dialog: a name, the system it is made from (read-only), CPUs, memory, disk and max desktops, a number. The VM starts
+The New VM dialog: a name, the system it is made from (read-only), CPUs, memory, disk and max desktops, each any whole
+number in its range (CPUs and memory up to this computer's own). The VM starts
 with one desktop, and agents (or you, with the + above it) add more up to max desktops; it can be changed at any time
 in the VM's Settings. Each desktop has its own screen, mouse, keyboard and home folder, so that many agents can work
 in the VM at the same time; each one also takes some memory (about 1 GB with its browser).
 
-The choices and defaults come from GET /api/vms/options (they live in sandbox/vms.py), including the first free
+The ranges and defaults come from GET /api/vms/options (they live in sandbox/vms.py), including the first free
 name (vm1, vm2, ...). POST /api/vms answers at once with status "creating"; the VM shows up in the list
 right away through the live feed, and becomes "running" after a few minutes (Incus downloads the system the first
 time, and the backend puts the little the app needs on top). A new VM is empty: agents install and clone what they
@@ -19,7 +20,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, useLive, type VMOptions } from "@/live";
 
 export default function NewVMDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -64,6 +64,10 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
     };
   }, [props.open]);
 
+  const cpusNumber = Number(cpus);
+  const cpusValid = options !== null && Number.isInteger(cpusNumber) && cpusNumber >= options.cpus_min && cpusNumber <= options.cpus_max;
+  const memoryNumber = Number(memory);
+  const memoryValid = options !== null && Number.isInteger(memoryNumber) && memoryNumber >= options.memory_gb_min && memoryNumber <= options.memory_gb_max;
   const diskNumber = Number(disk);
   const diskValid = options !== null && Number.isInteger(diskNumber) && diskNumber >= options.disk_gb_min && diskNumber <= options.disk_gb_max;
   const maxDesktopsNumber = Number(maxDesktops);
@@ -71,7 +75,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
   const nameValid = /^[a-z][a-z0-9-]{0,30}$/.test(name);
 
   async function submit() {
-    if (options === null || !nameValid || !diskValid || !maxDesktopsValid || busy) {
+    if (options === null || !nameValid || !cpusValid || !memoryValid || !diskValid || !maxDesktopsValid || busy) {
       return;
     }
     setBusy(true);
@@ -79,7 +83,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
     try {
       await api("/api/vms", {
         method: "POST",
-        body: { name: name, cpus: Number(cpus), memory_gb: Number(memory), disk_gb: diskNumber, max_desktops: maxDesktopsNumber },
+        body: { name: name, cpus: cpusNumber, memory_gb: memoryNumber, disk_gb: diskNumber, max_desktops: maxDesktopsNumber },
       });
       toast.success(`Creating ${name}. It takes a few minutes.`);
       props.onOpenChange(false);
@@ -128,33 +132,43 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
             <label className="text-muted-foreground">System</label>
             <span className="truncate">{imagesData.image}</span>
 
-            <label className="text-muted-foreground">CPUs</label>
-            <Select value={cpus} onValueChange={setCpus}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {options.cpus.map((count) => (
-                  <SelectItem key={count} value={String(count)}>
-                    {count} {count === 1 ? "CPU" : "CPUs"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label htmlFor="new-vm-cpus" className="text-muted-foreground">
+              CPUs
+            </label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="new-vm-cpus"
+                type="number"
+                className="w-28"
+                min={options.cpus_min}
+                max={options.cpus_max}
+                value={cpus}
+                aria-invalid={!cpusValid}
+                onChange={(event) => setCpus(event.target.value)}
+              />
+              <span className="text-muted-foreground">
+                ({options.cpus_min} to {options.cpus_max})
+              </span>
+            </div>
 
-            <label className="text-muted-foreground">Memory</label>
-            <Select value={memory} onValueChange={setMemory}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {options.memory_gb.map((gb) => (
-                  <SelectItem key={gb} value={String(gb)}>
-                    {gb} GB
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label htmlFor="new-vm-memory" className="text-muted-foreground">
+              Memory
+            </label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="new-vm-memory"
+                type="number"
+                className="w-28"
+                min={options.memory_gb_min}
+                max={options.memory_gb_max}
+                value={memory}
+                aria-invalid={!memoryValid}
+                onChange={(event) => setMemory(event.target.value)}
+              />
+              <span className="text-muted-foreground">
+                GB ({options.memory_gb_min} to {options.memory_gb_max})
+              </span>
+            </div>
 
             <label htmlFor="new-vm-disk" className="text-muted-foreground">
               Disk
@@ -202,7 +216,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={options === null || !nameValid || !diskValid || !maxDesktopsValid || busy}>
+          <Button onClick={submit} disabled={options === null || !nameValid || !cpusValid || !memoryValid || !diskValid || !maxDesktopsValid || busy}>
             {busy && <Loader2 className="animate-spin" />}
             Create
           </Button>

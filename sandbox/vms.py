@@ -121,11 +121,15 @@ GLOBAL_ENV_PATH = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "s
 VM_PREFIX = os.environ.get("SANDBOX_VM_PREFIX", "sandbox-")
 OFFLINE_ACL = "sandbox-offline"
 VM_ENV_FILE = "/etc/profile.d/sandbox-env.sh"
-# A new VM's size, what New VM offers, and the memory this computer always keeps free.
-CPUS_DEFAULT = 8
-CPUS_ALLOWED = [2, 4, 8, 12, 16]
-MEMORY_GB_DEFAULT = 8
-MEMORY_GB_ALLOWED = [4, 8, 16, 32, 40, 48]
+# A VM's CPUs and memory are any whole number in these ranges (New VM, and its Settings): up to this computer's own.
+# Under MEMORY_GB_MIN the desktop and the agents' browser don't fit. Then a new VM's size, and the memory this computer
+# always keeps free.
+CPUS_MIN = 1
+CPUS_MAX = os.cpu_count()
+MEMORY_GB_MIN = 4
+MEMORY_GB_MAX = int(Path("/proc/meminfo").read_text().split("MemTotal:")[1].split()[0]) // 1024 // 1024
+CPUS_DEFAULT = min(8, CPUS_MAX)
+MEMORY_GB_DEFAULT = min(8, MEMORY_GB_MAX)
 DISK_GB_DEFAULT = 128
 # Room for the desktop, the browser and a few repos with their builds.
 DISK_GB_MIN = 48
@@ -779,10 +783,10 @@ class VMRecord:
         """Change CPU and memory, running or not. A stopped VM gets them at its next start. A running one gets them right
         away when Incus can change them live (it adds and takes CPUs and memory while the VM runs); what it can't waits
         in pending_cpus / pending_memory_gb for the next start (Restart)."""
-        if cpus not in CPUS_ALLOWED:
-            raise VMsError(f"cpus must be one of {CPUS_ALLOWED}")
-        if memory_gb not in MEMORY_GB_ALLOWED:
-            raise VMsError(f"memory_gb must be one of {MEMORY_GB_ALLOWED}")
+        if cpus < CPUS_MIN or cpus > CPUS_MAX:
+            raise VMsError(f"CPUs must be {CPUS_MIN} to {CPUS_MAX}")
+        if memory_gb < MEMORY_GB_MIN or memory_gb > MEMORY_GB_MAX:
+            raise VMsError(f"Memory must be {MEMORY_GB_MIN} to {MEMORY_GB_MAX} GB")
         if not self.lock.acquire(blocking=False):
             raise VMsError(f"{self.name} is busy")
         try:
@@ -1058,9 +1062,11 @@ class VMs:
             while f"vm{number}" in self.records:
                 number += 1
         return {
-            "cpus": CPUS_ALLOWED,
+            "cpus_min": CPUS_MIN,
+            "cpus_max": CPUS_MAX,
             "cpus_default": CPUS_DEFAULT,
-            "memory_gb": MEMORY_GB_ALLOWED,
+            "memory_gb_min": MEMORY_GB_MIN,
+            "memory_gb_max": MEMORY_GB_MAX,
             "memory_gb_default": MEMORY_GB_DEFAULT,
             "disk_gb_min": DISK_GB_MIN,
             "disk_gb_max": DISK_GB_MAX,
@@ -1136,10 +1142,10 @@ class VMs:
         once with status "creating"; launching and setting it up take minutes in a thread."""
         if not re.fullmatch(NAME_PATTERN, name):
             raise VMsError("The name must start with a letter and have only a-z, 0-9 and -, at most 31 characters")
-        if cpus not in CPUS_ALLOWED:
-            raise VMsError(f"cpus must be one of {CPUS_ALLOWED}")
-        if memory_gb not in MEMORY_GB_ALLOWED:
-            raise VMsError(f"memory_gb must be one of {MEMORY_GB_ALLOWED}")
+        if cpus < CPUS_MIN or cpus > CPUS_MAX:
+            raise VMsError(f"CPUs must be {CPUS_MIN} to {CPUS_MAX}")
+        if memory_gb < MEMORY_GB_MIN or memory_gb > MEMORY_GB_MAX:
+            raise VMsError(f"Memory must be {MEMORY_GB_MIN} to {MEMORY_GB_MAX} GB")
         if disk_gb < DISK_GB_MIN or disk_gb > DISK_GB_MAX:
             raise VMsError(f"The disk must be {DISK_GB_MIN} to {DISK_GB_MAX} GB")
         if max_desktops < 1 or max_desktops > MAX_DESKTOPS:

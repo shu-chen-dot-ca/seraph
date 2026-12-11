@@ -660,8 +660,8 @@ def test_new_vm_dialog_offers_the_lowest_free_name(vms):
     [
         ("VM2", vms_module.CPUS_DEFAULT, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_DEFAULT, 5, "The name must start"),
         ("vm-" + "x" * 30, vms_module.CPUS_DEFAULT, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_DEFAULT, 5, "The name must start"),
-        ("vm2", max(vms_module.CPUS_ALLOWED) + 1, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_DEFAULT, 5, "cpus must be one of"),
-        ("vm2", vms_module.CPUS_DEFAULT, max(vms_module.MEMORY_GB_ALLOWED) + 1, vms_module.DISK_GB_DEFAULT, 5, "memory_gb must be one of"),
+        ("vm2", vms_module.CPUS_MAX + 1, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_DEFAULT, 5, "CPUs must be"),
+        ("vm2", vms_module.CPUS_DEFAULT, vms_module.MEMORY_GB_MAX + 1, vms_module.DISK_GB_DEFAULT, 5, "Memory must be"),
         ("vm2", vms_module.CPUS_DEFAULT, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_MIN - 1, 5, "The disk must be"),
         ("vm2", vms_module.CPUS_DEFAULT, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_DEFAULT, 0, "Max desktops must be 1 to"),
         ("vm1", vms_module.CPUS_DEFAULT, vms_module.MEMORY_GB_DEFAULT, vms_module.DISK_GB_DEFAULT, 5, "already a VM named vm1"),

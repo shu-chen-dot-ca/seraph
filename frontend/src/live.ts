@@ -452,9 +452,11 @@ export type ImagesData = { image: string };
 // ---- One-off responses (fetched with api(), not live) ----
 
 export type VMOptions = {
-  cpus: number[];
+  cpus_min: number;
+  cpus_max: number; // this computer's own CPUs
   cpus_default: number;
-  memory_gb: number[];
+  memory_gb_min: number;
+  memory_gb_max: number; // this computer's own memory
   memory_gb_default: number;
   disk_gb_min: number;
   disk_gb_max: number;
