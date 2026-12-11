@@ -1,6 +1,9 @@
 /*
 The New VM dialog: a name, the system it is made from (read-only), CPUs, memory, disk and max desktops, each any whole
-number in its range (CPUs and memory up to this computer's own). The VM starts
+number in its range. CPUs go up to this computer's own. Memory and disk go up to what a new VM may get right now
+(memory_gb_max_now, disk_gb_max_now: what is free when the dialog opens, less what must stay free), and start at their
+defaults or at that, when it is less. When even the least a VM needs doesn't fit, the range reads "48 needed, 16
+available" and Create stays off. The VM starts
 with one desktop, and agents (or you, with the + above it) add more up to max desktops; it can be changed at any time
 in the VM's Settings. Each desktop has its own screen, mouse, keyboard and home folder, so that many agents can work
 in the VM at the same time; each one also takes some memory (about 1 GB with its browser).
@@ -50,8 +53,8 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
         setOptions(answer);
         setName(answer.next_name);
         setCpus(String(answer.cpus_default));
-        setMemory(String(answer.memory_gb_default));
-        setDisk(String(answer.disk_gb_default));
+        setMemory(String(Math.min(answer.memory_gb_default, answer.memory_gb_max_now)));
+        setDisk(String(Math.min(answer.disk_gb_default, answer.disk_gb_max_now)));
         setMaxDesktops(String(answer.max_desktops_default));
       })
       .catch((err) => {
@@ -67,9 +70,9 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
   const cpusNumber = Number(cpus);
   const cpusValid = options !== null && Number.isInteger(cpusNumber) && cpusNumber >= options.cpus_min && cpusNumber <= options.cpus_max;
   const memoryNumber = Number(memory);
-  const memoryValid = options !== null && Number.isInteger(memoryNumber) && memoryNumber >= options.memory_gb_min && memoryNumber <= options.memory_gb_max;
+  const memoryValid = options !== null && Number.isInteger(memoryNumber) && memoryNumber >= options.memory_gb_min && memoryNumber <= options.memory_gb_max_now;
   const diskNumber = Number(disk);
-  const diskValid = options !== null && Number.isInteger(diskNumber) && diskNumber >= options.disk_gb_min && diskNumber <= options.disk_gb_max;
+  const diskValid = options !== null && Number.isInteger(diskNumber) && diskNumber >= options.disk_gb_min && diskNumber <= options.disk_gb_max_now;
   const maxDesktopsNumber = Number(maxDesktops);
   const maxDesktopsValid = options !== null && Number.isInteger(maxDesktopsNumber) && maxDesktopsNumber >= 1 && maxDesktopsNumber <= options.max_desktops_max;
   const nameValid = /^[a-z][a-z0-9-]{0,30}$/.test(name);
@@ -160,13 +163,14 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
                 type="number"
                 className="w-28"
                 min={options.memory_gb_min}
-                max={options.memory_gb_max}
+                max={options.memory_gb_max_now}
                 value={memory}
                 aria-invalid={!memoryValid}
                 onChange={(event) => setMemory(event.target.value)}
               />
               <span className="text-muted-foreground">
-                GB ({options.memory_gb_min} to {options.memory_gb_max})
+                {options.memory_gb_max_now >= options.memory_gb_min && `GB (${options.memory_gb_min} to ${options.memory_gb_max_now})`}
+                {options.memory_gb_max_now < options.memory_gb_min && `GB (${options.memory_gb_min} needed, ${options.memory_gb_max_now} available)`}
               </span>
             </div>
 
@@ -179,13 +183,14 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
                 type="number"
                 className="w-28"
                 min={options.disk_gb_min}
-                max={options.disk_gb_max}
+                max={options.disk_gb_max_now}
                 value={disk}
                 aria-invalid={!diskValid}
                 onChange={(event) => setDisk(event.target.value)}
               />
               <span className="text-muted-foreground">
-                GB ({options.disk_gb_min} to {options.disk_gb_max})
+                {options.disk_gb_max_now >= options.disk_gb_min && `GB (${options.disk_gb_min} to ${options.disk_gb_max_now})`}
+                {options.disk_gb_max_now < options.disk_gb_min && `GB (${options.disk_gb_min} needed, ${options.disk_gb_max_now} available)`}
               </span>
             </div>
 
