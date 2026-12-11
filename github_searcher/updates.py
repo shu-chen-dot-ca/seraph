@@ -87,6 +87,8 @@ class Updates:
         self.preparing = None
         self.checking = False
         self.checked_at = None
+        # How many checks ended since the backend started: Sync in the header waits for the one it asked for.
+        self.checks = 0
         self.error = ""
         # Set by Restart and Previous version, until the app stops.
         self.restarting = False
@@ -120,6 +122,7 @@ class Updates:
             "preparing": self.preparing,
             "checking": self.checking,
             "checked_at": self.checked_at,
+            "checks": self.checks,
             "error": self.error,
             "previous": previous,
             "switched_at": switched_at,
@@ -145,6 +148,7 @@ class Updates:
         finally:
             self.checking = False
             self.preparing = None
+            self.checks += 1
             self.version += 1
             self.lock.release()
 
