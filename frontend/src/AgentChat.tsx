@@ -113,7 +113,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AGENT_TONE, JOB_LABEL, JOB_TONE, StatusDot, VM_TONE } from "@/components/ui/status-dot";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, useLive, useLiveValue, useLoaded, type HistoryEntry, type VMStatus } from "@/live";
 import { cn } from "@/lib/utils";
 
@@ -1036,24 +1035,20 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
               </Select>
             </span>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="ml-2 flex items-center gap-2">
-                  <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
-                    <span className={cn("block h-full", percent > 80 ? "bg-warn" : "bg-muted-foreground/70")} style={{ width: `${percent}%` }} />
-                  </span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {Math.round(summary.context_used / 1000)}k / {capText}
-                  </span>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>
-                Context: {summary.context_used.toLocaleString()} tokens. It is compacted at {capText}. Cost so far ${summary.cost_usd.toFixed(2)}.
-              </TooltipContent>
-            </Tooltip>
+            <span
+              className="ml-2 flex items-center gap-2"
+              title={`Context: ${summary.context_used.toLocaleString()} tokens, compacted at ${capText}\nCost: $${summary.cost_usd.toFixed(2)}`}
+            >
+              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+                <span className={cn("block h-full", percent > 80 ? "bg-warn" : "bg-muted-foreground/70")} style={{ width: `${percent}%` }} />
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {Math.round(summary.context_used / 1000)}k / {capText}
+              </span>
+            </span>
 
-            <Button variant="outline" size="sm" className="ml-2" onClick={interrupt} disabled={!summary.busy} title="Stop the current turn; the next queued message goes in (Esc)">
-              <Square /> Interrupt
+            <Button variant="outline" size="sm" className="ml-2" onClick={interrupt} disabled={!summary.busy}>
+              <Square /> Stop
             </Button>
             <Button variant="outline" size="sm" onClick={compact} disabled={summary.history_length === 0} title="Summarize the conversation to free context">
               <Minimize2 /> Compact

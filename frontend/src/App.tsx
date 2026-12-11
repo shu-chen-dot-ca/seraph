@@ -26,7 +26,6 @@ import UpdateDialog from "@/UpdateDialog";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import TitleTooltips from "@/components/ui/title-tooltips";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, useLive, type GithubAccountStatus } from "@/live";
 
 const PAGES = ["vms", "agents"];
@@ -184,7 +183,7 @@ export default function App() {
   );
 
   return (
-    <TooltipProvider>
+    <>
       <div className="flex h-full flex-col">
         <main className="relative min-h-0 flex-1 overflow-hidden">
           {(page === "dashboard" || page === "vms") && (
@@ -206,6 +205,6 @@ export default function App() {
       <UpdateDialog open={updateOpen} onOpenChange={setUpdateOpen} />
       <Toaster theme={theme} position="bottom-right" />
       <TitleTooltips />
-    </TooltipProvider>
+    </>
   );
 }
