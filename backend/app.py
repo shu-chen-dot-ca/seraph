@@ -348,7 +348,7 @@ def topic_data(topic: str):
         fix_all = None
         if fixes["running"]:
             run = fixes["runs"][0]
-            fix_all = {"started_at": run["started_at"], "items": len(run["problems"]), "vm": fixes["vm"]}
+            fix_all = {"started_at": run["started_at"], "items": len(run["problems"]), "vm": run.get("vm")}
         # Add issues' scan runs have models of their own (Haiku reads titles); the other checks run on judgment's.
         models = {
             "checks": MODELS["judgment"],
