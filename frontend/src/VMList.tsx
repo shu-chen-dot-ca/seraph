@@ -155,7 +155,7 @@ export default function VMList() {
                 <Button
                   size="sm"
                   className="bg-neutral-500 text-white shadow-none hover:bg-neutral-500/90 hover:shadow-none"
-                  title="Take the halt off"
+                  title="Resume"
                   disabled={halting === vm.name}
                   onClick={() => setHalted(vm.name, false)}
                 >
@@ -275,7 +275,7 @@ export default function VMList() {
           }
         }}
       >
-        <DialogContent className="gap-0 p-0 sm:max-w-2xl">
+        <DialogContent className="gap-0 p-0 sm:max-w-2xl" aria-describedby={undefined}>
           <DialogTitle className="px-4 pt-4">
             {settingsFor} <span className="font-normal text-muted-foreground">{settingsImage}</span>
           </DialogTitle>

@@ -58,6 +58,7 @@ export default function InsightsDialog(props: { open: boolean; onOpenChange: (op
       <DialogContent className="gap-0 p-0 sm:max-w-6xl" aria-describedby={undefined}>
         <DialogTitle className="px-4 pt-4 pb-3">Insights</DialogTitle>
         <div className="max-h-[75vh] overflow-auto border-t">
+          {insights === null && <div className="p-4 text-muted-foreground">Loading…</div>}
           {insights !== null && insights.rows.length === 0 && <div className="p-4 text-muted-foreground">No pull requests.</div>}
           {insights !== null && insights.rows.length > 0 && (
             <table className="w-full min-w-[960px] table-fixed">

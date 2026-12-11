@@ -55,7 +55,7 @@ export default function About() {
   } else if (updates.checking) {
     state = "Checking for updates…";
   } else if (updates.ready !== null) {
-    state = `${updates.ready} is ready: Update in the header restarts on it.`;
+    state = `${updates.ready} is ready to install.`;
   } else if (updates.checked_at !== null && updates.latest === null) {
     state = "No release on GitHub yet.";
   } else if (updates.checked_at !== null) {
@@ -66,7 +66,7 @@ export default function About() {
   return (
     <section>
       <div className="mb-2 font-medium">About</div>
-      {!updates.live && <p className="text-muted-foreground">Seraph, the dev copy. Updates are for the live copy (deploy/setup-server.sh).</p>}
+      {!updates.live && <p className="text-muted-foreground">Development copy. Updates are off.</p>}
       {updates.live && (
         <div className="space-y-2">
           <div>
@@ -77,14 +77,14 @@ export default function About() {
             {busy && <Loader2 className="size-3.5 animate-spin" />}
             {state}
           </div>
-          {updates.error !== "" && <p className="border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{updates.error}</p>}
+          {updates.error !== "" && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{updates.error}</p>}
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={check} disabled={busy}>
               Check for updates
             </Button>
             {updates.previous !== null && (
               <Button variant="ghost" size="sm" onClick={() => setConfirming(true)} disabled={busy}>
-                Previous version
+                Roll back
               </Button>
             )}
           </div>
@@ -94,16 +94,15 @@ export default function About() {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Go back to {updates.previous}?</AlertDialogTitle>
+            <AlertDialogTitle>Roll back to {updates.previous}?</AlertDialogTitle>
             <AlertDialogDescription>
-              The app restarts on {updates.previous}, with your data as it was just before you updated
-              {updates.switched_at !== null ? ` (${timeAgo(updates.switched_at)})` : ""}. Drafts, jobs and chats from since then are kept in a
-              copy in ~/seraph/backups, not deleted. VMs keep running.
+              Data is restored to before the update{updates.switched_at !== null ? ` (${timeAgo(updates.switched_at)})` : ""}. Newer data is
+              kept in ~/seraph/backups.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={goBack}>Go back</AlertDialogAction>
+            <AlertDialogAction onClick={goBack}>Roll back</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -184,7 +184,7 @@ export default function Automation(props: { open: boolean; scrollTo: boolean }) 
         </Button>
         {edited !== null && (
           <Button variant="ghost" size="sm" onClick={() => setEdited(null)}>
-            Discard changes
+            Discard
           </Button>
         )}
       </div>

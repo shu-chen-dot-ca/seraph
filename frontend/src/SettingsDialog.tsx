@@ -32,7 +32,7 @@ import Account from "@/Account";
 import Automation from "@/Automation";
 import Secrets from "@/Secrets";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api } from "@/live";
 import { cn } from "@/lib/utils";
@@ -115,9 +115,9 @@ export default function SettingsDialog(props: {
       const result = await api<{ failed: string[] }>("/api/vms/global_env", { method: "PUT", body: { env: env } });
       setEnvEdited(false);
       if (result.failed.length > 0) {
-        toast.warning(`Saved, but could not write them to ${result.failed.join("; ")}. Those get them on their next start.`);
+        toast.warning(`Saved. Could not write them to ${result.failed.join("; ")} until their next start.`);
       } else {
-        toast.success("Env vars saved for all VMs. New shells in the VMs see them.");
+        toast.success("Saved");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -127,10 +127,9 @@ export default function SettingsDialog(props: {
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Theme and accent color show right away and are kept in this browser.</DialogDescription>
         </DialogHeader>
 
         <section>
@@ -219,11 +218,10 @@ export default function SettingsDialog(props: {
           </div>
         </section>
 
-        <section className="flex items-center gap-3">
+        <section>
           <Button variant="outline" size="sm" onClick={props.onResetView}>
             <RotateCcw /> Reset view
           </Button>
-          <span className="text-xs text-muted-foreground">Puts every panel and fold back to its default. The page reloads.</span>
         </section>
 
         <Account open={props.open} scrollTo={props.section === "account"} />
@@ -232,7 +230,7 @@ export default function SettingsDialog(props: {
 
         <section>
           <div className="mb-2 font-medium">Env vars for all VMs</div>
-          {error !== "" && <p className="mb-2 border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
+          {error !== "" && <p className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
           {!envLoaded && (
             <div className="flex items-center gap-2 text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" /> Loading…
@@ -255,7 +253,7 @@ export default function SettingsDialog(props: {
                   />
                   <Input
                     className="min-w-0 flex-1 font-mono text-xs"
-                    placeholder={row.value === "" ? "empty: an agent asked for it, fill it in" : "value"}
+                    placeholder="Value"
                     type={row.shown ? "text" : "password"}
                     autoComplete="off"
                     spellCheck={false}
@@ -268,8 +266,8 @@ export default function SettingsDialog(props: {
                   <Button
                     variant="icon"
                     size="icon"
-                    aria-label={row.shown ? "Hide the value" : "Show the value"}
-                    title={row.shown ? "Hide the value" : "Show the value"}
+                    aria-label={row.shown ? "Hide" : "Show"}
+                    title={row.shown ? "Hide" : "Show"}
                     onClick={() => setRows(rows.map((other, i) => (i === index ? { ...other, shown: !other.shown } : other)))}
                   >
                     {row.shown ? <EyeOff /> : <Eye />}
@@ -305,17 +303,12 @@ export default function SettingsDialog(props: {
                 </Button>
                 {envEdited && (
                   <Button variant="ghost" size="sm" onClick={() => setEnvEdited(false)}>
-                    Discard changes
+                    Discard
                   </Button>
                 )}
               </div>
             </div>
           )}
-          <p className="mt-2 text-xs text-muted-foreground">
-            Every VM gets these in every shell (shells opened after saving; stopped VMs when they start). A VM's own env var with the same
-            name, in its Settings tab, wins. Agents see each name and whether it has a value, never the value. They can add empty ones
-            for you to fill in.
-          </p>
         </section>
 
         <Secrets open={props.open} />

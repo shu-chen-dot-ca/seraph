@@ -156,8 +156,7 @@ export default function App() {
       {account !== null && account.connected && (
         <button
           type="button"
-          className="mr-1 flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          title="Your GitHub account"
+          className="mr-1 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={() => openSettings("account")}
         >
           <img src={`https://github.com/${account.login}.png?size=40`} alt="" className="size-5 rounded-full" />
@@ -169,9 +168,9 @@ export default function App() {
           href={__REPO_URL__}
           target="_blank"
           rel="noreferrer"
-          className="flex size-7 items-center justify-center rounded-sm text-muted-foreground hover-line"
-          title="This repo on GitHub"
-          aria-label="This repo on GitHub"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover-line"
+          title="GitHub"
+          aria-label="GitHub"
         >
           {/* GitHub's mark (lucide has no brand icons). */}
           <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">

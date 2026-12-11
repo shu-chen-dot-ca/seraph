@@ -112,7 +112,7 @@ export default function ExploreDialog(props: { open: boolean; onOpenChange: (ope
   }
 
   const section = "space-y-2";
-  const heading = "text-base font-semibold";
+  const heading = "font-medium";
   const list = "divide-y rounded-lg border bg-card";
   const row = "flex min-h-11 items-center gap-4 px-4 py-2";
 

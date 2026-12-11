@@ -834,13 +834,13 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
               {chart.key === "prs" && (
                 <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                   Open PR limit
-                  <input
+                  <Input
                     type="text"
                     inputMode="numeric"
                     placeholder="–"
                     value={limitText ?? limitSaved}
                     disabled={!automationLoaded}
-                    className="h-6 w-12 rounded-sm border bg-transparent px-1.5 text-right font-mono text-xs text-foreground tabular-nums outline-none placeholder:text-muted-foreground focus:border-ring"
+                    className="h-6 w-12 px-1.5 text-right font-mono text-xs tabular-nums"
                     onChange={(event) => {
                       // Only 1 to 999 goes in (or nothing: no limit); any other keystroke or paste is ignored.
                       if (/^([1-9][0-9]{0,2})?$/.test(event.target.value)) {
@@ -1212,7 +1212,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                     }
                     return (
                       // What it is doing right now, on hover.
-                      <tr key={row.key} className="hover:bg-accent/40" title={row.activity || undefined}>
+                      <tr key={row.key} className="hover:bg-accent/50" title={row.activity || undefined}>
                         <td className={cn(td, "text-muted-foreground")}>{row.type}</td>
                         <td className={cn(td, "max-w-96 truncate")}>
                           {row.url === null && row.target}
@@ -1279,7 +1279,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                       </tr>
                     )}
                     {openedList.map((pr) => (
-                      <tr key={pr.id} className="hover:bg-accent/40">
+                      <tr key={pr.id} className="hover:bg-accent/50">
                         <td className={cn(td, "font-mono text-xs text-muted-foreground tabular-nums")}>
                           {new Date(pr.opened_at).toLocaleString("en", DATE_TIME)}
                         </td>
@@ -1324,7 +1324,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                       </tr>
                     )}
                     {finishedList.map((pr) => (
-                      <tr key={pr.id} className="hover:bg-accent/40">
+                      <tr key={pr.id} className="hover:bg-accent/50">
                         <td className={cn(td, "font-mono text-xs text-muted-foreground tabular-nums")}>
                           {new Date(pr.closed_at ?? 0).toLocaleString("en", DATE_TIME)}
                         </td>

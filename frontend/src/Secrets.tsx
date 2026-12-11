@@ -41,7 +41,7 @@ type Status = {
 };
 
 // Fix all's Claude Code token, with its own field.
-const FIX_ALL_TOKEN = { name: "CLAUDE_CODE_OAUTH_TOKEN_VM", label: "Claude Code token (Fix all)" };
+const FIX_ALL_TOKEN = { name: "CLAUDE_CODE_OAUTH_TOKEN_VM", label: "Fix all token" };
 
 export default function Secrets(props: { open: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -95,7 +95,7 @@ export default function Secrets(props: { open: boolean }) {
       } else {
         setPasted({ ...pasted, [key]: "" });
       }
-      toast.success("Token saved.");
+      toast.success("Saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -159,7 +159,7 @@ export default function Secrets(props: { open: boolean }) {
   return (
     <section>
       <div className="mb-2 font-medium">Secrets</div>
-      {error !== "" && <p className="mb-2 border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
+      {error !== "" && <p className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
       {status === null && error === "" && (
         <div className="flex items-center gap-2 text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" /> Loading…
@@ -204,8 +204,8 @@ export default function Secrets(props: { open: boolean }) {
           </div>
 
           <div className="space-y-1">
-            <div>Claude Code tokens</div>
-            {claudeTokens.length === 0 && <p className="text-muted-foreground">No Claude Code tokens.</p>}
+            <div>Agent tokens</div>
+            {claudeTokens.length === 0 && <p className="text-muted-foreground">No agent tokens.</p>}
             {claudeTokens.map((token) => {
               const inUse = status.claude.in_use === token.name;
               const limit = status.claude.limits[token.name];
