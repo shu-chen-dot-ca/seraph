@@ -669,7 +669,7 @@ def test_new_vm_dialog_offers_the_lowest_free_name(vms):
 )
 def test_new_vm_that_cant_be_made_is_refused_before_anything_starts(vms, name, cpus, memory_gb, disk_gb, max_desktops, problem):
     with pytest.raises(VMsError, match=problem):
-        vms.create(name, "base-image", cpus, memory_gb, disk_gb, max_desktops)
+        vms.create(name, cpus, memory_gb, disk_gb, max_desktops)
     assert list(vms.records) == ["vm1"]
 
 
