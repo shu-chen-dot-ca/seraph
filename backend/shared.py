@@ -3,7 +3,7 @@
 Every router imports what it needs from here, so all of them work on the same lists (and the facts, difficulty and
 signals about their issues and repos), Explore, jobs, the inbox, your GitHub account (which sends the drafts as you),
 your PRs on GitHub and how each stands, with the agent that follows each, your repositories (read with your account's token,
-for cloning and for knowing which repos are yours), VMs, their images (and the images' agents), the VM queue, the
+for cloning and for knowing which repos are yours), VMs, the VM queue, the
 agents' artifacts, agents, the tokens the agents used, updates (the live copy's new
 releases), the app's own errors and the Feedback page's list. The order matters: the Issues list asks jobs which
 issues an agent is working on (those can't be removed), the queue keeps its state on the VM records, and Agents needs
@@ -31,8 +31,6 @@ from github_searcher.token_usage import TokenUsage
 from github_searcher.token_balancer import BALANCER
 from github_searcher.updates import Updates
 from github_searcher.your_repositories import YourRepositories
-from sandbox.image_agent import ImageAgents
-from sandbox.images import Images
 from sandbox.vm_queue import VMQueue
 from sandbox.vms import VMs
 
@@ -61,8 +59,6 @@ issue_tags.repos = repos
 pr_tracking = PRTracking(inbox, github_account)
 your_repositories = YourRepositories(github_account)
 vms = VMs()
-images = Images(vms)
-image_agents = ImageAgents(images)
 queue = VMQueue(vms)
 artifacts = Artifacts()
 agents = Agents(repos, issues, jobs, inbox, vms, queue, repo_signals, issue_tags, explore, artifacts, your_repositories, crashes)

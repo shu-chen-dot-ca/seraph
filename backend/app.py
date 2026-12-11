@@ -8,8 +8,8 @@ The browser never polls. It keeps one websocket open on /api/live, gets every to
 topics that changed. Every store has a `version` number that goes up on each change, so finding the changes is a
 cheap comparison every 250 ms. The big topics go at most every BIG_TOPIC_SECONDS, with all their changes since. The
 topics are only what the pages show (TOPICS): the repos, your PRs, jobs, the blockers waiting for you, agents, VMs,
-images, updates, the Automation's settings, the tokens the agents used, the Feedback page's list and what runs besides
-the agents (activity). A topic is read and encoded once per change, and that same text goes to
+the official image new VMs are made from, updates, the Automation's settings, the tokens the agents used, the
+Feedback page's list and what runs besides the agents (activity). A topic is read and encoded once per change, and that same text goes to
 every open browser (TEXTS).
 
 Only this machine's own pages may use the API: the Host must be localhost or
@@ -49,11 +49,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocketDisconnect, WebSocketDisconnected
 
-from backend import agents_api, artifacts_api, automation_api, errors_api, github_account_api, github_api, images_api, inbox_api, issues_api, problem_fixes_api, repo_automation_api, repos_api, secrets_api, updates_api, vms_api
-from backend.shared import agents, crashes, explore, image_agents, images, inbox, issue_tags, issues, jobs, pr_tracking, problem_fixes, problems, repo_signals, repos, token_usage, updates, vms
+from backend import agents_api, artifacts_api, automation_api, errors_api, github_account_api, github_api, inbox_api, issues_api, problem_fixes_api, repo_automation_api, repos_api, secrets_api, updates_api, vms_api
+from backend.shared import agents, crashes, explore, inbox, issue_tags, issues, jobs, pr_tracking, problem_fixes, problems, repo_signals, repos, token_usage, updates, vms
 from github_searcher import claude_judge
 from github_searcher.claude_models import MODELS
 from github_searcher.token_balancer import BALANCER
+from sandbox.vm import IMAGE_NAME
 from sandbox.vms import VMsError
 from github_searcher.updates import HOME
 
@@ -168,7 +169,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
-ROUTERS = [inbox_api.router, automation_api.router, github_api.router, github_account_api.router, repos_api.router, agents_api.router, vms_api.router, images_api.router, artifacts_api.router, secrets_api.router, updates_api.router, problem_fixes_api.router, errors_api.router]
+ROUTERS = [inbox_api.router, automation_api.router, github_api.router, github_account_api.router, repos_api.router, agents_api.router, vms_api.router, artifacts_api.router, secrets_api.router, updates_api.router, problem_fixes_api.router, errors_api.router]
 for router in ROUTERS:
     app.include_router(router)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
@@ -319,8 +320,11 @@ def topic_data(topic: str):
         return agents.summaries()
     if topic == "vms":
         return [vms.summary(record) for record in vms.list()]
+    # The system every new VM is made from, by name (sandbox/vm.py IMAGE_NAME), for the New VM dialog. Seraph builds no
+    # images any more; the topic stays, since a live copy checks a new release by waiting for every topic it knows
+    # (updates.py TOPICS).
     if topic == "images":
-        return images.summary()
+        return {"image": IMAGE_NAME}
     # The live copy's updates (updates_api.py): the version that runs, and a newer one that is ready.
     if topic == "updates":
         return updates.summary()
@@ -333,7 +337,7 @@ def topic_data(topic: str):
     # The Feedback page: what the agents reported and what the app saw itself, open and closed (problems.py).
     if topic == "problems":
         return problems.list()
-    # What runs besides the agents, for the Dashboard's Agents: the images whose agent is in a turn, a Fix all run
+    # What runs besides the agents, for the Dashboard's Agents: a Fix all run
     # (problem_fixes.py: when it started, how many feedback items it was given, its VM), the checks running now
     # (claude_judge.py), and the model each of these uses (claude_models.py).
     if topic == "activity":
@@ -347,10 +351,9 @@ def topic_data(topic: str):
             "checks": MODELS["judgment"],
             "issue_titles": MODELS["issue_titles"],
             "issue_starts": MODELS["issue_starts"],
-            "image": MODELS["image"],
             "fix_all": MODELS["fix_problems"],
         }
-        return {"images": sorted(image_agents.running), "fix_all": fix_all, "checks": claude_judge.activity(), "models": models}
+        return {"fix_all": fix_all, "checks": claude_judge.activity(), "models": models}
     raise ValueError(f"No topic {topic}: one of {', '.join(TOPICS)}")
 
 
@@ -364,9 +367,7 @@ async def feed(websocket: WebSocket) -> None:
         for topic in OLD_TOPICS:
             await websocket.send_json({"topic": topic, "data": None})
     while True:
-        # Each topic's version now. Images say which VMs were made from each, so they are sent again when the VM list
-        # changes too; not on every usage sample though: only the number of VMs and their images matter.
-        vm_images = [(record.name, record.image_fingerprint) for record in vms.list()]
+        # Each topic's version now.
         versions = {
             "repos": (repos.version, repo_signals.version, issues.version, issue_tags.version, len(repo_automation_api.SCANNED)),
             "jobs": jobs.version,
@@ -374,13 +375,13 @@ async def feed(websocket: WebSocket) -> None:
             "prs": pr_tracking.version,
             "agents": agents.version,
             "vms": vms.version,
-            "images": (images.version, vm_images),
+            # Never changes while the backend runs: sent once.
+            "images": 0,
             "updates": updates.version,
             "automation": issues_api.AUTOMATION_VERSION["version"],
             "tokens": token_usage.version,
             "problems": problems.version,
             "activity": (
-                tuple(image_agents.running),
                 bool(problem_fixes.data["runs"]) and problem_fixes.data["runs"][0]["state"] == "running",
                 claude_judge.COUNTS["version"],
             ),

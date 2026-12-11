@@ -2,7 +2,7 @@
 
 Apart from backend/app.py on purpose: with reload, this process only watches the files and restarts
 the server process, which imports the app. Importing the app here too would make a second set of
-stores (backend/shared.py) in this process, whose threads (VM watchers, the image task follower)
+stores (backend/shared.py) in this process, whose threads (VM watchers, the agents)
 would keep writing to data/ with the code from when it started.
 """
 

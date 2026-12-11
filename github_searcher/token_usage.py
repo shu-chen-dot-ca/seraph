@@ -2,7 +2,7 @@
 "tokens" topic; backend/agents_api.py keep_token_usage reads what is new every minute).
 
 The log, DATA_DIR/claude_usage.jsonl, one line per agent reply and per model of every other run (a judgment, Explore's
-look, an image agent's turn, Fix problems), written by add() as it happens:
+look, Fix problems), written by add() as it happens:
 
     {"at": when (ISO, UTC), "work": the kind of work (claude_models.py), "what": which judgment or run ("issue_tags", ...;
      "" for an agent's reply), "model", "effort": what the run asked for ("" for the model's default),
