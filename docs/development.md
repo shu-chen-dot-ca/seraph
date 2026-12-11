@@ -3,7 +3,7 @@
 ```text
 github_searcher/    search, signals, Explore, lists, agents, jobs, Inbox, sending
   agent/            the agents' prompt and tools
-sandbox/            Incus VMs, desktops, the VM queue, images, in-VM tools
+sandbox/            Incus VMs, desktops, the VM queue, in-VM tools
 backend/            FastAPI: one router per page, and the /api/live websocket
 frontend/           React 19, Vite, Tailwind, shadcn/ui
 deploy/             server setup, switch, rollback

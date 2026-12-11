@@ -7,10 +7,14 @@
 # Nothing here needs your tokens, Incus, a GPU or the agent's login: the tests only cover what runs without them.
 name: CI
 
+# A push or pull request that only changes docs (the README, docs/, any .md file: Seraph's own list of merged PRs is
+# one) runs nothing, so it makes no release either.
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
 
 # Only read the code. The release job alone may write: its tag and release.
 permissions:
@@ -87,6 +91,11 @@ jobs:
             echo "Nothing changed since $LATEST."
             exit 0
           fi
+          # Only docs changed since it (a code push after docs pushes still gets here with code): no release.
+          if [[ -z "$(git diff --name-only "$LATEST" HEAD -- . ':(exclude)*.md' ':(exclude)docs/**')" ]]; then
+            echo "Only docs changed since $LATEST."
+            exit 0
+          fi
           IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST#v}"
           echo "tag=v$MAJOR.$MINOR.$((PATCH + 1))" >> "$GITHUB_OUTPUT"
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
@@ -106,5 +115,5 @@ jobs:
           LATEST: ${{ steps.version.outputs.latest }}
         run: |
           tar -czf frontend-dist.tar.gz -C frontend/dist .
-          git log --format='- %s' ${LATEST:+$LATEST..}HEAD > notes.md
+          git log --format='- %s' ${LATEST:+$LATEST..}HEAD -- . ':(exclude)*.md' ':(exclude)docs/**' > notes.md
           gh release create "$TAG" frontend-dist.tar.gz --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md

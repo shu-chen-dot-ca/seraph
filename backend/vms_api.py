@@ -28,12 +28,11 @@ import subprocess
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from backend.shared import agents, images, jobs, queue, vms
+from backend.shared import agents, jobs, queue, vms
 from sandbox import file_transfer
 from sandbox.agent import long_runs
 from sandbox.agent.computer_use import Computer, ComputerError
 from sandbox.file_transfer import FileTransferError
-from sandbox.images import ImagesError
 from sandbox.vm import NOVNC_PORT, TERMINAL_PORT, VMError
 from sandbox.vms import MAX_DESKTOPS_DEFAULT, VMRecord, VMsError
 
@@ -42,7 +41,6 @@ router = APIRouter(prefix="/api")
 
 class CreateRequest(BaseModel):
     name: str
-    image: str = ""  # Empty: the default image.
     cpus: int
     memory_gb: int
     disk_gb: int
@@ -96,12 +94,11 @@ def vm_options() -> dict:
 
 @router.post("/vms")
 def create_vm(body: CreateRequest) -> dict:
-    """Starts making the VM and answers at once; its status goes from "creating" to "running"."""
-    image = body.image.strip() or images.get_default()
+    """Starts making the VM from the official image (sandbox/vm.py IMAGE) and answers at once; its status goes from
+    "creating" to "running"."""
     try:
-        image = images.find(image)["name"]
-        record = vms.create(body.name.strip(), image, body.cpus, body.memory_gb, body.disk_gb, body.max_desktops)
-    except (ImagesError, VMsError) as error:
+        record = vms.create(body.name.strip(), body.cpus, body.memory_gb, body.disk_gb, body.max_desktops)
+    except VMsError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return vms.summary(record)
 

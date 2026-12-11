@@ -418,8 +418,8 @@ export type VMPointer = { agent: string; x: number; y: number; width: number; he
 export type VMSummary = {
   name: string;
   incus_name: string;
-  image: string; // the image's name when the VM was made ("" for older VMs); see image_fingerprint
-  image_fingerprint: string; // the exact image it was made from: images can be renamed or rebuilt
+  image: string; // the image it was made from: the official one, or one Seraph built for older VMs ("" for the oldest)
+  image_fingerprint: string; // that image's Incus fingerprint
   forked_from: string; // the VM this one is a copy of, or ""
   cpus: number;
   memory_gb: number;
@@ -446,97 +446,8 @@ export type VMSummary = {
   suspended: boolean; // Suspend: no agent new to it gets a desktop, the ones on it go on; until Resume
 };
 
-// What an image has, listed once in a throwaway VM (sandbox/image/inventory.py). The live feed carries this
-// summary; the packages themselves come from GET /api/images/inventory/<fingerprint> (ImageInventory).
-export type Probe = { name: string; version: string; raw: string };
-
-export type InventoryHighlights = {
-  image: { name: string; fingerprint: string; created_at: string };
-  inspected_at: string;
-  system: { os: string; kernel: string; arch: string; desktop: string; user: string; disk_used_gb: number };
-  languages: Probe[];
-  tools: Probe[];
-  docker_images: string[];
-  models: string[];
-  caches: { name: string; path: string; size_gb: number }[];
-  counts: Record<string, number>; // packages per kind: apt, pip, npm, cargo, snap, flatpak, vscode, docker, playwright
-};
-
-export type Package = { kind: string; name: string; version: string; manual?: boolean };
-
-export type Inventory = Omit<InventoryHighlights, "docker_images" | "counts"> & { packages: Package[] };
-
-export type Image = {
-  name: string;
-  aliases: string[];
-  fingerprint: string;
-  size_gb: number;
-  created_at: string;
-  default: boolean;
-  used_by: string[]; // names of the VMs made from this exact image, stopped ones too
-  inventory: InventoryHighlights | null; // null until it is inspected
-  inspecting: boolean; // a build, save or inspect of it is running
-  definition_changed: boolean; // its image.yaml changed since it was built: a Rebuild applies it
-  definition_updated_at: number; // when its image.yaml last changed (seconds), so a view of it knows to fetch again
-  description: string; // the description in its image.yaml ("" without one)
-};
-
-// An image's image.yaml, what defines it (GET /api/images/<name>/definition), and a diff from what it was built
-// from ("" when the same, or never built).
-export type ImageDefinition = { definition: string; diff: string };
-
-// The mechanical check of an image.yaml or the defaults (POST /api/image-check): what is wrong, or nothing.
-export type ImageCheck = { problems: string[] };
-
-// The defaults every new image.yaml starts as (GET /api/image-defaults): the user's, "" before they wrote any.
-export type ImageDefaults = { defaults: string };
-
-// What New image offers (GET /api/images/new/options): system ids and labels, desktops (the first is the default,
-// the last is "None (terminal only)"), and the system picked first.
-export type NewImageOptions = {
-  systems: { id: string; label: string }[];
-  desktops: string[];
-  system: string;
-};
-
-// The chat with an image's agent (sandbox/image_agent.py), from GET /api/images/<name>/agent.
-export type ImageAgentEntry =
-  | { type: "user"; text: string; time: string }
-  | { type: "text"; text: string }
-  | { type: "system"; text: string; time: string }
-  | { type: "tool"; id: string; name: string; summary: string }
-  | { type: "tool_result"; id: string; text: string; is_error: boolean }
-  | { type: "turn_end"; stopped: boolean; cost_usd: number; time: string };
-
-export type ImageAgentChat = { history: ImageAgentEntry[]; busy: boolean; cost_usd: number };
-
-// A build (Build, Rebuild or the image agent) or an inspect.
-// Tasks that worked disappear once their image is listed; failed ones stay until dismissed.
-export type ImageTask = {
-  id: string;
-  kind: "build" | "inspect";
-  name: string;
-  status: "running" | "failed";
-  error: string | null;
-  started_at: string;
-  log_tail: string[];
-};
-
-// An image with an image.yaml (saved by New image) that was never built: no Incus image yet.
-export type UnbuiltImage = {
-  name: string;
-  system: string; // its system's label ("" while image.yaml isn't right)
-  description: string; // the description in its image.yaml ("" without one)
-  updated_at: number; // when its image.yaml last changed (seconds)
-  building: boolean; // its first build is running
-};
-
-export type ImagesData = {
-  images: Image[];
-  unbuilt: UnbuiltImage[];
-  default: string;
-  tasks: ImageTask[];
-};
+// The official image every new VM is made from (sandbox/vm.py IMAGE), e.g. "images:ubuntu/24.04/desktop".
+export type ImagesData = { image: string };
 
 // ---- One-off responses (fetched with api(), not live) ----
 
@@ -622,14 +533,13 @@ export type Feedback = {
   closed_at: string | null;
 };
 
-// What runs besides the agents (backend/app.py, topic "activity"), for the Dashboard's Agents: the images whose agent is
-// in a turn, a Fix all run (null: none runs), the checks running now (github_searcher/claude_judge.py, how many by what),
+// What runs besides the agents (backend/app.py, topic "activity"), for the Dashboard's Agents: a Fix all run (null: none
+// runs), the checks running now (github_searcher/claude_judge.py, how many by what),
 // and the model each of these uses.
 export type ActivityData = {
-  images: string[];
   fix_all: { started_at: string; items: number; vm: string } | null;
   checks: Record<string, number>;
-  models: { checks: string; issue_titles?: string; issue_starts?: string; image: string; fix_all: string };
+  models: { checks: string; issue_titles?: string; issue_starts?: string; fix_all: string };
 };
 
 // ---- The live store ----
@@ -672,7 +582,7 @@ const store = {
     prs: { items: [], issues: [], checked_at: null, error: null, refreshing: false },
     agents: [],
     vms: [],
-    images: { images: [], unbuilt: [], default: "", tasks: [] },
+    images: { image: "" },
     updates: {
       live: false,
       running: "dev",
@@ -712,7 +622,7 @@ const store = {
     },
     tokens: { slices: [] },
     problems: [],
-    activity: { images: [], fix_all: null, checks: {}, models: { checks: "", image: "", fix_all: "" } },
+    activity: { fix_all: null, checks: {}, models: { checks: "", fix_all: "" } },
   } as Topics,
   loaded: {} as Partial<Record<keyof Topics, boolean>>,
   connected: false,

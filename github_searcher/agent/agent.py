@@ -10,8 +10,10 @@ and does the hands-on part in a VM while it holds one. Its tools come from one i
 Of Claude Code's own tools it only gets TodoWrite, which touches nothing. No shell, files or web
 on this machine, so the host's secrets stay out of reach.
 
-The conversation lives in Claude Code and is resumed by its session id after a restart. What the
-user sees is the history: the agent record's list, appended as messages arrive and never changed.
+The conversation lives in Claude Code and is resumed by its session id after a restart. When Claude Code no longer
+has it ("No conversation found with session ID"), the turn goes on in a new one, given the agent's open jobs and its
+last words first (run()), so it never fails for that. What the user sees is the history: the agent record's list,
+appended as messages arrive and never changed.
 The frontend pairs each tool entry with its tool_result by id:
 
     {"type": "user", "text", "time"}            added by Agents, which batches the messages
@@ -29,6 +31,7 @@ The frontend pairs each tool entry with its tool_result by id:
 
 import json
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,6 +41,7 @@ from github_searcher import secret_vault, token_usage
 from github_searcher.agent.github_tools import GithubTools
 from github_searcher.agent.review_tools import ReviewTools
 from github_searcher.agent.work_tools import WorkTools
+from github_searcher.claude_judge import KEEP_CONVERSATIONS
 from github_searcher.claude_models import MODELS, SIDE_MODEL
 from sandbox.agent.tools import ComputerTools
 
@@ -57,6 +61,12 @@ RESULT_CUT = 4000
 AGENT_HOME = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "agent_home"
 # How large an agent's context gets (tokens) before Claude Code compacts it.
 AGENT_CONTEXT_CAP = "500000"
+# Claude Code deletes conversations untouched for cleanupPeriodDays (30 by default) whenever it starts, so an agent idle
+# for a month (an open PR nobody answered) lost its own: its next turn failed with "No conversation found with session
+# ID" (12-10: every agent last active on or before 11-09 had lost it). The app's Claude Code runs keep them for 10 years
+# (KEEP_CONVERSATIONS, claude_judge.py). Any other Claude Code on this computer with the default still clears them, and
+# a move to another computer leaves them behind: run() then starts a new conversation when Claude Code says this.
+MISSING_CONVERSATION = "No conversation found"
 
 
 class Agent:
@@ -99,6 +109,11 @@ class Agent:
         # Whether the current (or last) turn was interrupted.
         self.stopped = False
         self.client = None
+        # The last lines Claude Code wrote to stderr on this connection, still copied to the app's log (on_stderr): the
+        # reason a resume failed is only there.
+        self.stderr_lines = []
+        # Set by a turn whose conversation Claude Code no longer has (run()).
+        self.missing = False
         # The Claude token in use when the client connected (secret_vault.py), and whether the last turn stopped on its
         # usage limit.
         self.claude_token = None
@@ -124,6 +139,7 @@ class Agent:
             allowed_tools.append(f"mcp__{TOOL_SERVER}__{item.name}")
 
         self.claude_token = secret_vault.CLAUDE_SETTINGS["in_use"]
+        self.stderr_lines = []
         self.client = ClaudeSDKClient(
             ClaudeAgentOptions(
                 model=self.model,
@@ -134,6 +150,8 @@ class Agent:
                 mcp_servers={TOOL_SERVER: create_sdk_mcp_server(name=TOOL_SERVER, tools=tools)},
                 permission_mode="dontAsk",
                 setting_sources=[],
+                settings=KEEP_CONVERSATIONS,
+                stderr=self.on_stderr,
                 strict_mcp_config=True,
                 resume=self.session_id,
                 cwd=str(AGENT_HOME),
@@ -149,22 +167,16 @@ class Agent:
                 },
             )
         )
-        try:
-            await self.client.connect()
-        except Exception as error:
-            if self.session_id is None or "No conversation found" not in str(error):
-                raise
-            # Claude Code no longer has the conversation (its files were cleared): start a new one
-            # instead of failing on every turn. The history stays; the agent forgets it.
-            self.history.append({"type": "system", "text": "Could not continue the old conversation; started a new one", "time": datetime.now(UTC).isoformat()})
-            await self.stop()
-            self.session_id = None
-            await self.connect()
-            return
+        await self.client.connect()
         self.connection_cost = 0.0
         usage = await self.client.get_context_usage()
         self.context_used = usage["totalTokens"]
         self.context_max = usage["maxTokens"]
+
+    def on_stderr(self, line: str) -> None:
+        """A line Claude Code wrote to stderr: kept for run(), and in the app's log as before."""
+        self.stderr_lines = self.stderr_lines[-50:] + [line]
+        print(line, file=sys.stderr)
 
     async def stop(self) -> None:
         """Disconnect. The next run() connects again and resumes the conversation."""
@@ -192,7 +204,51 @@ class Agent:
             pass
 
     async def run(self, prompt: str) -> None:
-        """One turn: send the prompt and add to the history until the agent ends its turn."""
+        """One turn. When Claude Code no longer has the conversation to resume (it fails on connect or on the prompt,
+        or answers with that error), the turn isn't lost: it goes again in a new conversation, given first what the
+        agent needs to pick up its work (its jobs that aren't over, where each stands, its last words). The history
+        stays as it is."""
+        self.missing = False
+        try:
+            await self.turn(prompt)
+        except Exception as error:
+            said = str(error) + "\n" + "\n".join(self.stderr_lines)
+            if MISSING_CONVERSATION not in said:
+                raise
+            self.missing = True
+        if not self.missing:
+            return
+        self.history.append({"type": "system", "text": "Could not continue the old conversation; started a new one", "time": datetime.now(UTC).isoformat()})
+        await self.stop()
+        self.session_id = None
+        # A new conversation has nothing to compact.
+        if prompt.startswith("/compact"):
+            return
+        context = (
+            "[System] Your earlier conversation could not be loaded, so this is a new one and you remember nothing of "
+            "it. Your jobs that aren't over:"
+        )
+        jobs = self.work_tools.agents.jobs.for_agent(self.id)
+        open_jobs = [job for job in jobs if job["status"] not in ["done", "cancelled"]]
+        for job in open_jobs:
+            notes = (job.get("notes") or "")[-1500:] or "none"
+            context += (
+                f"\n- {job['id']} ({job['kind']}, {job['status']}, step {job.get('step') or 'none'}): {job['title']}. "
+                f"Where it stands: {job.get('headline') or 'not said'}. Your notes: {notes}"
+            )
+        if not open_jobs:
+            context += " none."
+        said = [entry["text"] for entry in self.history if entry["type"] == "text"][-5:]
+        if said:
+            context += "\nThe last things you said:\n" + "\n".join(f"- {text[:1000]}" for text in said)
+        context += (
+            "\nCheck where each job really stands (my_jobs, read_issue, and in the VM what is already there) before you "
+            "go on, and don't redo work that is done."
+        )
+        await self.turn(context + "\n\n" + prompt)
+
+    async def turn(self, prompt: str) -> None:
+        """Send the prompt and add to the history until the agent ends its turn."""
         self.stopped = False
         self.hit_limit = False
         # Another Claude token was put in use (Use, or a limit on this one): connect again on it, same conversation.
@@ -249,6 +305,9 @@ class Agent:
                 if message.is_error and not stopped:
                     error = "; ".join(message.errors or []) or message.result or message.subtype
                     self.history.append({"type": "system", "text": f"Error: {error}", "time": datetime.now(UTC).isoformat()})
+                    # The conversation to resume is gone: run() goes again in a new one.
+                    if MISSING_CONVERSATION in error:
+                        self.missing = True
                     # The Claude token in use hit its usage limit ("You've hit your weekly limit · resets Nov 25, 7am"):
                     # Settings → Secrets shows it on that token, and the next one goes in use for the next turn.
                     if "limit" in error and "resets" in error:

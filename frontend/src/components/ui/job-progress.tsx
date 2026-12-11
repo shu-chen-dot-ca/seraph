@@ -198,7 +198,7 @@ function JobTests(props: { job: Job; className?: string }) {
   const before = props.job.tests?.before ?? null
   const after = props.job.tests?.after ?? null
   if (before === null && after === null) {
-    return <div className={cn("text-xs text-muted-foreground", props.className)}>Project's tests: not run yet.</div>
+    return <div className={cn("text-xs text-muted-foreground", props.className)}>Tests not run yet.</div>
   }
   const runs = [{ label: "with the change", run: after }]
   if (before !== null) {
@@ -208,7 +208,7 @@ function JobTests(props: { job: Job; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs", props.className)}>
       <span className="text-muted-foreground">
-        {shown !== null && shown.scope === "focused" ? "Basic checks (the project's tests that cover the change):" : "Project's official checks:"}
+        {shown !== null && shown.scope === "focused" ? "Related tests:" : "Official checks:"}
       </span>
       {runs.map((item) => (
         <span key={item.label} className="flex items-center gap-1">
@@ -216,7 +216,7 @@ function JobTests(props: { job: Job; className?: string }) {
           {item.run !== null && (
             <>
               <span className={cn("font-medium", item.run.passed ? "text-ok" : "text-destructive")}>
-                {item.run.passed ? "passed" : item.run.exit_code === null ? "stopped (too long)" : "failed"}
+                {item.run.passed ? "passed" : item.run.exit_code === null ? "timed out" : "failed"}
               </span>
               <span className="text-muted-foreground">
                 {item.label} · {item.run.seconds >= 60 ? `${Math.floor(item.run.seconds / 60)}m` : `${item.run.seconds}s`}

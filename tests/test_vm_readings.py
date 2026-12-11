@@ -4,9 +4,7 @@ A VM's status is what Incus says once no stop or start goes on anymore (vm1 show
 2026-11-11), and a stop that hangs is forced, then reported (prb_3e5cac). A long run (sandbox/agent/long_runs.py) only
 counts as ended when Incus says the VM is off (prb_7b8fd5), and why it ended is read from what the VM shows: a reboot, a
 full disk (vm1, 2026-11-11), its log deleted. Internet use is counted once, across backend restarts and VM reboots.
-Copying files (sandbox/file_transfer.py) never overwrites and refuses relative paths and the whole disk. Image names,
-task ids and fingerprints that come from a URL (sandbox/images.py) can't reach outside their folders, and an image a VM
-was made from stays.
+Copying files (sandbox/file_transfer.py) never overwrites and refuses relative paths and the whole disk.
 
 Nothing here runs a command or touches Incus: every answer is a stand-in, and every folder is pytest's temporary one,
 never DATA_DIR."""
@@ -21,11 +19,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sandbox import file_transfer
-from sandbox import images as images_module
 from sandbox import vms as vms_module
 from sandbox.agent import long_runs
 from sandbox.file_transfer import FileTransferError
-from sandbox.images import Images, ImagesError
 from sandbox.vm import VM, VMError
 from sandbox.vms import VMRecord, VMs
 
@@ -46,8 +42,6 @@ VM1 = {
 # What read_usage gives for a VM that is on, and one that is off.
 USAGE_ON = {"on": True, "responding": True, "cpu_percent": 5.0, "memory_used_gb": 2.0, "disk_used_gb": 20.0, "net_down_rate": None, "net_up_rate": None}
 USAGE_OFF = {"on": False, "responding": False, "cpu_percent": None, "memory_used_gb": None, "disk_used_gb": None, "net_down_rate": None, "net_up_rate": None}
-# Above the largest process id Linux gives (2^22), so no process has it: a task with it has ended.
-GONE_PID = 4_194_305
 
 
 @pytest.fixture(autouse=True)
@@ -76,24 +70,6 @@ def run():
     """agent_a's run on desktop 2 of vm1, started an hour ago."""
     started_at = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     return {"id": "run_1", "agent": "agent_a", "desktop": 2, "log": "~/.cache/sandbox-runs/run_1.log", "started_at": started_at, "stopped_by_user": False}
-
-
-@pytest.fixture
-def images(vms, tmp_path, monkeypatch):
-    """The images, without asking Incus (Images.__init__ would), their folders in a temporary folder."""
-    monkeypatch.setattr(images_module, "IMAGES_DIR", tmp_path / "images")
-    monkeypatch.setattr(images_module, "INVENTORY_DIR", tmp_path / "images" / "inventory")
-    monkeypatch.setattr(images_module, "DEFINITIONS_DIR", tmp_path / "images" / "definitions")
-    (tmp_path / "images").mkdir()
-    images = Images.__new__(Images)
-    images.vms = vms
-    images.lock = threading.Lock()
-    images.version = 0
-    images.images = []
-    images.default = "base-image"
-    images.highlights_by_fingerprint = {}
-    images.tasks = []
-    return images
 
 
 # --- A VM's status ---------------------------------------------------------------------------------------------------
@@ -505,141 +481,3 @@ def test_computer_listing_needs_a_folder(tmp_path):
 
     with pytest.raises(FileTransferError, match="is not a folder on this computer"):
         file_transfer.list_computer(str(tmp_path / "notes.txt"))
-
-
-# --- Images ----------------------------------------------------------------------------------------------------------
-
-
-def test_incus_image_list_is_read(images, monkeypatch):
-    listed = [
-        # A download a build started from: not ours, so not listed.
-        {"aliases": [], "fingerprint": "a" * 64, "size": 1024**3, "created_at": "2026-11-01T00:00:00Z"},
-        {"aliases": [{"name": "dev-vm"}, {"name": "dev"}], "fingerprint": "b" * 64, "size": 3 * 1024**3, "created_at": "2026-11-02T00:00:00Z"},
-        {"aliases": [{"name": "base-image"}], "fingerprint": "c" * 64, "size": 2 * 1024**3, "created_at": "2026-11-03T00:00:00Z"},
-    ]
-    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: subprocess.CompletedProcess(command, 0, json.dumps(listed), ""))
-
-    images.refresh()
-    images.refresh()
-
-    assert images.names() == ["base-image", "dev"]
-    assert images.find("dev-vm")["aliases"] == ["dev", "dev-vm"]
-    assert images.find("dev-vm")["size_gb"] == 3.0
-    # The second read found nothing new.
-    assert images.version == 1
-
-
-def test_image_names_are_the_same_whatever_their_capitals(images, tmp_path):
-    images.images = [{"name": "Ubuntu-1", "aliases": ["Ubuntu-1"], "fingerprint": "a" * 64, "size_gb": 1.0, "created_at": ""}]
-    (tmp_path / "images" / "definitions" / "never-built").mkdir(parents=True)
-    (tmp_path / "images" / "definitions" / "never-built" / "image.yaml").write_text("system: ubuntu-24.04\ndesktop: none\n")
-
-    assert images.name_taken("ubuntu-1") is True
-    assert images.name_taken("NEVER-BUILT") is True
-    assert images.name_taken("other") is False
-
-
-@pytest.mark.parametrize("name", ["../vms", "a/b", ".hidden", "1-image", "", "-x"])
-def test_image_name_from_a_url_stays_in_its_folder(images, tmp_path, name):
-    with pytest.raises(ImagesError, match="can't have a definition"):
-        images.image_dir(name)
-    assert not (tmp_path / "images" / "definitions").exists()
-
-
-def test_image_folder_is_made_under_the_definitions(images, tmp_path):
-    folder = images.image_dir("Dev-VM")
-
-    assert folder == tmp_path / "images" / "definitions" / "Dev-VM"
-    assert folder.is_dir()
-
-
-def test_task_log_from_a_url_stays_in_its_folder(images, tmp_path):
-    (tmp_path / "images" / "task_a1b2c3.log").write_text("==> Done\n")
-    (tmp_path / "vms").mkdir()
-    (tmp_path / "vms" / "vm1.log").write_text("not a task's")
-
-    assert images.read_log("task_a1b2c3") == "==> Done\n"
-    assert images.read_log("../vms/vm1") == ""
-    assert images.read_log("task_A1B2C3") == ""
-    assert images.read_log("task_ffffff") == ""
-
-
-def test_inventory_is_found_only_by_fingerprint(tmp_path, monkeypatch):
-    monkeypatch.setattr(images_module, "INVENTORY_DIR", tmp_path / "inventory")
-    (tmp_path / "inventory").mkdir()
-    (tmp_path / "inventory" / f"{'d' * 64}.json").write_text(json.dumps({"image": "dev-vm"}))
-    (tmp_path / "secret.json").write_text(json.dumps({"token": "not an inventory"}))
-
-    assert images_module.load_inventory("d" * 64) == {"image": "dev-vm"}
-    assert images_module.load_inventory("e" * 64) is None
-    assert images_module.load_inventory("../secret") is None
-
-
-def test_inventory_highlights_count_the_packages(images, tmp_path):
-    inventory = {
-        "image": "dev-vm",
-        "inspected_at": "2026-11-02T00:00:00Z",
-        "system": "Ubuntu 24.04",
-        "languages": [{"name": "Python", "version": "3.12"}],
-        "tools": [{"name": "git", "version": "2.43"}],
-        "packages": [
-            {"kind": "apt", "name": "ripgrep"},
-            {"kind": "apt", "name": "fd-find"},
-            {"kind": "docker", "name": "postgres:17"},
-            {"kind": "pip", "name": "pydantic"},
-        ],
-        "models": [],
-        "caches": [],
-    }
-    (tmp_path / "images" / "inventory").mkdir()
-    (tmp_path / "images" / "inventory" / f"{'d' * 64}.json").write_text(json.dumps(inventory))
-
-    highlights = images.highlights("d" * 64)
-
-    assert highlights["counts"] == {"apt": 2, "docker": 1, "pip": 1}
-    assert highlights["docker_images"] == ["postgres:17"]
-    assert "packages" not in highlights
-
-
-def test_task_that_ended_with_done_is_dropped(images, tmp_path, monkeypatch):
-    monkeypatch.setattr(images, "refresh", lambda: None)
-    images.tasks = [{"id": "task_a1b2c3", "kind": "build", "name": "dev-vm", "vm": None, "pid": GONE_PID, "status": "running", "error": None}]
-    (tmp_path / "images" / "task_a1b2c3.log").write_text("==> Base layer\n==> Done\n")
-
-    images.check_tasks()
-
-    assert images.tasks == []
-    assert images.task_state("task_a1b2c3") == ("done", None)
-    assert not (tmp_path / "images" / "task_a1b2c3.log").exists()
-
-
-@pytest.mark.parametrize(
-    "log, stopped, error",
-    [
-        ("==> Packages\nE: Unable to locate package fd\n", False, "E: Unable to locate package fd"),
-        ("", False, "It stopped without a word."),
-        ("==> Packages\nTerminated\n", True, "Stopped by you."),
-    ],
-)
-def test_task_that_ended_without_done_failed(images, tmp_path, monkeypatch, log, stopped, error):
-    monkeypatch.setattr(images, "refresh", lambda: None)
-    images.tasks = [{"id": "task_a1b2c3", "kind": "build", "name": "dev-vm", "vm": None, "pid": GONE_PID, "status": "running", "error": None, "stopped": stopped}]
-    (tmp_path / "images" / "task_a1b2c3.log").write_text(log)
-
-    images.check_tasks()
-
-    assert images.task_state("task_a1b2c3") == ("failed", error)
-    # Failed ones stay, with their log, until the user dismisses them.
-    assert json.loads((tmp_path / "images" / "tasks.json").read_text())[0]["status"] == "failed"
-    assert (tmp_path / "images" / "task_a1b2c3.log").exists()
-
-
-def test_image_a_vm_was_made_from_stays(images, vms):
-    images.images = [{"name": "dev-vm", "aliases": ["dev-vm"], "fingerprint": "f" * 64, "size_gb": 3.0, "created_at": ""}]
-    # Stopped VMs count too.
-    vms.get("vm1").image_fingerprint = "f" * 64
-    vms.get("vm1").status = "stopped"
-
-    with pytest.raises(ImagesError, match=r"VMs were made from dev-vm \(vm1\)"):
-        images.delete("dev-vm")
-    assert images.names() == ["dev-vm"]

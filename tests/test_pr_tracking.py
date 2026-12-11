@@ -740,3 +740,22 @@ def test_off_means_no_agent_follows_it(github, tracking):
 def test_set_agent_takes_only_drafts_or_off(tracking):
     with pytest.raises(ValueError, match="Unknown mode"):
         tracking.set_agent(PR_ID, "auto", "agent_1")
+
+
+def test_psalm_16419_a_need_its_agent_cancelled_as_impossible_is_not_given_again(github, tracking):
+    # The judgment kept asking for a bot command the agent's tools refused: three jobs in a row on the same commit.
+    tracking.read_all()
+    asks = {**NOTHING_NEEDED, "needs": True, "reasons": ["Bot review"], "detail": "Ask the bot for a new review."}
+    tracking.set_judgment(PR_ID, asks)
+    tracking.update_actions([])
+    action = tracking.data["prs"][PR_ID]["action"]
+    tracking.mark_action_given(PR_ID, "c0ffee1", "Bot review|c0ffee1|2026-11-11T12:00:00Z", action["state"])
+    tracking.set_judgment(PR_ID, {**asks, "judged_at": "2026-11-11T13:00:00Z"})
+
+    # A judgment after a job that ended done still finds it: it goes to the agent again.
+    tracking.update_actions([{"status": "done", "thread": PR_ID, "issue": None, "updated_at": "2026-11-11T12:30:00Z"}])
+    assert tracking.data["prs"][PR_ID]["action"]["needs"] is True
+
+    # One the agent cancelled (it can't be done) waits until something changes on the PR.
+    tracking.update_actions([{"status": "cancelled", "thread": PR_ID, "issue": None, "updated_at": "2026-11-11T12:30:00Z"}])
+    assert tracking.data["prs"][PR_ID]["action"]["needs"] is False

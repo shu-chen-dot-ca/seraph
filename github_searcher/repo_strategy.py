@@ -165,11 +165,13 @@ SEVERITY_TEXT = (
 
 
 def issue_class(kind: str | None, severity: str | None) -> str | None:
-    """The class of an issue from its tags (issue_tags.py kind and severity): None while they aren't known."""
+    """The class of an issue from its tags (issue_tags.py kind and severity): None while the kind isn't known. A bug
+    with no severity (tags read before severity existed, or a claimed one) counts as a normal bug: until 12-10 it was
+    None, which kept hundreds of tagged bugs out of every strategy."""
     if kind == "bug":
         if severity in SEVERITIES:
             return f"{severity} bug"
-        return None
+        return "normal bug"
     if kind in ["feature", "docs"]:
         return kind
     if kind == "question":

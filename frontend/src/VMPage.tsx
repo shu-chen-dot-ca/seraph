@@ -60,7 +60,6 @@ const STATUS_TEXT: Record<string, string> = {
 export default function VMPage(props: { name: string; desktop: number | null }) {
   const vms = useLive("vms");
   const loaded = useLoaded("vms");
-  const imagesData = useLive("images");
   const agents = useLive("agents");
   const [tab, setTab] = useState("overview");
   // Each desktop's noVNC page by its number (1, 2, 3), once known.
@@ -185,9 +184,8 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
     }
   }
   const error = vm.error;
-  // The image's name now (it may have been renamed since), or the name it was made with.
-  const madeFrom = imagesData.images.find((image) => image.fingerprint === vm.image_fingerprint);
-  const imageName = madeFrom !== undefined ? madeFrom.name : vm.image || "unknown image";
+  // The image it was made from: the official one, or one Seraph built for older VMs.
+  const imageName = vm.image || "unknown image";
 
   async function power(action: "start" | "stop" | "restart") {
     setBusy(action);
@@ -239,7 +237,6 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
             variant="outline"
             size="sm"
             disabled={vm.status !== "stopped" || busy !== ""}
-            title={vm.status === "stopped" ? `A new VM that starts as a copy of ${vm.name}` : `Stop ${vm.name} to fork it`}
             onClick={() => setForking(true)}
           >
             <Copy /> Fork
@@ -308,7 +305,7 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
                       <div
                         className={
                           full === null
-                            ? "relative aspect-[16/10] overflow-hidden rounded-md border bg-black group-hover:ring-2 group-hover:ring-primary"
+                            ? "relative aspect-[16/10] overflow-hidden rounded-md border bg-black group-hover:ring-1 group-hover:ring-primary/50"
                             : "relative h-full"
                         }
                       >
@@ -323,7 +320,7 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
                           <div className="absolute inset-0 cursor-not-allowed">
                             <div className="absolute top-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border bg-background py-1 pr-1 pl-2.5 whitespace-nowrap">
                               <Lock className="size-3.5 text-warn" />
-                              {lockedBy === "agent" ? "Locked by the agent while it works" : "You locked your mouse and keyboard out"}
+                              {lockedBy === "agent" ? "Locked by the agent" : "Locked by you"}
                               <Button size="xs" variant="outline" disabled={busy === "unlock"} onClick={unlock}>
                                 <Unlock /> Unlock
                               </Button>
@@ -341,7 +338,7 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
               <div className="absolute inset-x-0 top-2 z-10 flex justify-center px-2">
                 <div className="flex items-center gap-2 rounded-md border bg-background py-1 pr-1 pl-2.5">
                   <Loader2 className="size-3.5 animate-spin text-warn" />
-                  {vm.name} isn't answering: it is still booting, or it froze.
+                  {vm.name} is not responding
                   <Button size="xs" variant="outline" disabled={busy !== ""} onClick={() => power("restart")}>
                     <RotateCw /> Restart
                   </Button>
@@ -363,7 +360,7 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
                 {(vm.status === "creating" || vm.status === "starting" || vm.status === "stopping") && (
                   <span className="flex items-center gap-2">
                     <Loader2 className="size-3.5 animate-spin" />
-                    {vm.status === "creating" && `Creating ${vm.name}. This takes about a minute.`}
+                    {vm.status === "creating" && `Creating ${vm.name}…`}
                     {vm.status === "starting" && `Starting ${vm.name}…`}
                     {vm.status === "stopping" && `Stopping ${vm.name}…`}
                   </span>
@@ -380,7 +377,7 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
                 )}
                 {vm.status === "missing" && (
                   <span>
-                    The Incus VM {vm.incus_name} is gone. Delete {vm.name} in Settings, or bring the Incus VM back.
+                    Incus VM {vm.incus_name} not found.
                   </span>
                 )}
               </div>

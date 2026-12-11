@@ -44,24 +44,21 @@ export default function UpdateDialog(props: { open: boolean; onOpenChange: (open
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Update to {updates.ready}</DialogTitle>
-          <DialogDescription>
-            You have {updates.running}. The app restarts on the new version: agents pause for a few seconds and carry on, and VMs keep
-            running.
-          </DialogDescription>
+          <DialogDescription>Current version: {updates.running}</DialogDescription>
         </DialogHeader>
         {updates.failed !== null && updates.failed === updates.ready && (
-          <p className="border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">
-            The last try didn't start within a minute, so the app went back to {updates.running}. Its log: journalctl --user -u seraph
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">
+            The last update failed to start, so the app went back to {updates.running}. Log: journalctl --user -u seraph
           </p>
         )}
         {notes !== "" && <Markdown text={notes} />}
-        {notes === "" && <p className="text-muted-foreground">This release has no notes.</p>}
+        {notes === "" && <p className="text-muted-foreground">No release notes.</p>}
         <DialogFooter>
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
-            Later
+            Cancel
           </Button>
           <Button onClick={restart} disabled={starting || updates.ready === null}>
-            {starting && <Loader2 className="animate-spin" />} Restart
+            {starting && <Loader2 className="animate-spin" />} Update
           </Button>
         </DialogFooter>
       </DialogContent>

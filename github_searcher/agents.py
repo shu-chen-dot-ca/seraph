@@ -194,7 +194,6 @@ from github_searcher.agent.work_tools import MOVED_ADVICE, WorkTools
 from github_searcher.claude_models import BIG_REPO_MODEL, BIG_REPO_STARS, MODELS
 from sandbox.agent import long_runs
 from sandbox.agent.tools import ComputerTools
-from sandbox.images import load_inventory
 from sandbox.vms import INCUS_DIR, VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -230,7 +229,7 @@ STEP_DOWN_SECONDS = 15 * 60
 DESKTOP_CHECK_SECONDS = 5
 # How often the app clears agents' leftovers off each running VM's disk (clean_disks): a clone nobody touched for
 # CLEAN_UNTOUCHED_DAYS, of a repo with no open job or PR. With less than CLEAN_LOW_DISK_PERCENT of the disk free, also
-# Docker's unused images (not the ones its image came with), volumes and build cache, and these download caches in each
+# Docker's unused images, volumes and build cache, and these download caches in each
 # home: all fill again by themselves.
 CLEAN_SECONDS = 10 * 60
 CLEAN_UNTOUCHED_DAYS = 2
@@ -243,7 +242,7 @@ CLEAN_CACHES = [
 ]
 # Run as root in a VM (clean_disks): its disk in all and free (kB), each desktop's home ("home", its desktop, the folder),
 # then each git clone at the top of a home ("clone", its desktop, the folder, when its .git last changed in seconds since
-# 1970, its origin URL). Desktop 1's user is the image's own (uid 1000), desktop n's is desktopn.
+# 1970, its origin URL). Desktop 1's user is the VM's own (uid 1000), desktop n's is desktopn.
 CLEAN_LIST_SCRIPT = r"""
 df -Pk /home | awk 'NR == 2 {print "disk", $2, $4}'
 one=$(getent passwd 1000 | cut -d: -f6)
@@ -261,12 +260,11 @@ for home in /home/*; do
     done
 done
 """
-# Run as root in a VM with its disk low (clean_disks), after protected= (the Docker images its image came with, by
-# space). docker rmi without -f leaves an image any container uses, running or stopped.
+# Run as root in a VM with its disk low (clean_disks). docker rmi without -f leaves an image any container uses, running
+# or stopped.
 CLEAN_DOCKER_SCRIPT = r"""
 command -v docker > /dev/null || exit 0
 for image in $(docker image ls --format '{{.Repository}}:{{.Tag}}'); do
-    case " $protected " in *" $image "*) continue ;; esac
     docker rmi "$image" > /dev/null 2>&1
 done
 docker image prune -f > /dev/null 2>&1
@@ -1691,7 +1689,10 @@ class Agents:
             "require). Their code points only when one is a real bug in what the PR changes that a maintainer would send back, "
             "and then silently in the next version, never style, nitpicks, tests they want or corner cases beyond the issue: "
             "a bot reviews every push again and always finds a next one. One comment of ours per round (until someone else "
-            "writes): the new version's comment when you push one, else one draft_comment; never both, never one per point.\n"
+            "writes): the new version's comment when you push one, else one draft_comment; never both, never one per point. "
+            "Apart from it, a command the project's rules require after every push (a review bot's trigger) goes as a "
+            "comment of its own right after the version, never as a line of a longer comment: draft_comment with only the "
+            "command and the rule it comes from (bot_command_rule, bot_command_rule_file).\n"
             "First read the whole thread with read_issue: every comment and review, the mentions, the related PRs and the checks. Then reproduce what it reports or asks about, in the VM, before "
             "you change code or answer: the bug a reviewer saw, the failing check, the conflict with main, whether something "
             "works. Never act on reading alone; add what you saw as evidence. When it doesn't happen, change nothing and say "
@@ -1739,7 +1740,9 @@ class Agents:
         if own:
             text += (
                 f"\n- A new title or description, when someone asks for one on the user's own {what}, or its text no longer "
-                f"matches what it does: draft_edit with target {thread}. Approve changes them on GitHub as the user."
+                f"matches what it does: draft_edit with target {thread}. Approve changes them on GitHub as the user. Text "
+                "for a new version you make in this job comes after it: draft the version first, then draft_edit with "
+                "with_version true, and it goes out right after the push."
             )
         text += (
             f"\n- Nothing, when nothing needs an answer (a thank-you, a bot's note with no findings, checks that passed, a "
@@ -1747,7 +1750,11 @@ class Agents:
             f"from a bot, that the merge doesn't need), or when only the maintainers or the project's gate can move it on "
             f"(a draft its gate keeps until their label or their OK to run the workflows; no tool of yours marks a PR "
             f"ready for review, changes labels or approves checks): job_update {job['id']} with status done and a note on "
-            "why. You own it for the user: you hear about every change there, and a new job comes with the next one."
+            "why. You own it for the user: you hear about every change there, and a new job comes with the next one.\n"
+            f"- Cancelled, when what this job asks can't be done: a tool of yours refuses it, or the project has no way "
+            f"to do it (a bot command its rules and the bot's own comments never name: such a bot reviews new commits by "
+            f"itself): job_update {job['id']} with status cancelled and a note on why. It isn't given to you again until "
+            "something changes on the PR."
         )
         if entry["kind"] == "pr" and not own_pr:
             text += "\nThe PR's code isn't the user's to change: a reply or nothing."
@@ -2260,7 +2267,7 @@ class Agents:
                         f"{vm_record.name}'s disk is nearly full: {disk_free_gb:.1f} GB free of {disk_gb:.0f} GB. Nobody new "
                         f"gets a desktop there until {ROOM_DISK_GB} GB are free, and runs fail for lack of room. Free what you "
                         "can in your own home now, then go on: the folders of jobs that are over (a PR merged or closed, a job "
-                        "cancelled, or a repo vms_list marks with no open job: the clone, its builds and environments), with "
+                        "cancelled, or a repo vms_list marks with no open job or PR: the clone, its builds and environments), with "
                         "their notes (vm_note_remove), and caches that fill again by themselves (~/.cache/pip, ~/.cache/uv, "
                         "~/.npm/_cacache, ~/.local/share/pnpm/store, ~/.cache/go-build, ~/.cargo/registry/cache). Never "
                         "another desktop's home, a folder a run works in, ~/.cache/sandbox-runs (the app's), or Docker's images."
@@ -2416,9 +2423,8 @@ class Agents:
         (its .git) for CLEAN_UNTOUCHED_DAYS, and its desktop has no holder and no run. Repos are matched by name, not
         owner, so a clone of a fork stays with its PR. The agents' notes on that desktop naming the repo go with it.
         With less than CLEAN_LOW_DISK_PERCENT of the disk free and no clone to delete, also the download caches
-        (CLEAN_CACHES) in the homes of desktops with no holder and no run, and Docker's images no container uses (but
-        not the ones the VM's image came with), unused volumes and build cache: all come back by themselves, at the
-        cost of a download, so only then."""
+        (CLEAN_CACHES) in the homes of desktops with no holder and no run, and Docker's images no container uses,
+        unused volumes and build cache: all come back by themselves, at the cost of a download, so only then."""
         while True:
             await asyncio.sleep(CLEAN_SECONDS)
             # This computer's disk, where the VMs' disks are (11-26: vm1's filled it and the app's data files came out
@@ -2505,9 +2511,7 @@ class Agents:
                 script = ""
                 for home in homes:
                     script += "rm -rf -- " + " ".join(shlex.quote(f"{home}/{cache}") for cache in CLEAN_CACHES) + "\n"
-                inventory = load_inventory(vm_record.image_fingerprint) or {"packages": []}
-                protected = " ".join(package["name"] for package in inventory["packages"] if package["kind"] == "docker")
-                script += f"protected={shlex.quote(protected)}\n" + CLEAN_DOCKER_SCRIPT + "\n" + CLEAN_TRIM
+                script += CLEAN_DOCKER_SCRIPT + "\n" + CLEAN_TRIM
                 try:
                     await asyncio.to_thread(vm_record.vm.exec_root, script, 30 * 60)
                 except Exception:

@@ -289,7 +289,7 @@ def test_store_answers_for_issues(github, tmp_path):
     taken (a class the strategy takes, not bigger than max_lines). No strategy, a failed one or an unknown severity:
     not taken."""
     assert issue_class("bug", "high") == "high bug"
-    assert issue_class("bug", None) is None
+    assert issue_class("bug", None) == "normal bug"
     assert issue_class("feature", None) == "feature"
     assert issue_class("question", None) == "other"
     assert issue_class(None, "high") is None

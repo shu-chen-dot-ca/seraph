@@ -1,7 +1,11 @@
 """One Incus VM. Knows nothing about records, queues or agents.
 
 Every call runs the `incus` command line. Commands inside the VM run as the
-desktop user with the image's environment (/etc/environment).
+desktop user with the VM's environment (/etc/environment).
+
+A new VM comes from the official Ubuntu desktop image (IMAGE), and set_up_system puts what the app needs on top of it
+once (SETUP_SCRIPT): the X11 desktop that logs in by itself, VNC and noVNC, Firefox, the browser terminals, the demo
+service. VMs made before 12-10 come from images Seraph built itself, which had all that already.
 The VM's address comes from the host's DHCP leases, never from what the VM
 itself reports.
 
@@ -9,7 +13,7 @@ A VM has 1 to its max desktops (the user sets it per VM, at most MAX_DESKTOPS), 
 screen, mouse and keyboard, so agents on different desktops work at the same time without getting in each other's
 way. Each has a fixed number, 1 to MAX_DESKTOPS, and a VM may have any of them (e.g. 2 and 3). VM(name, desktop) runs commands as that desktop's user,
 and they get SANDBOX_DESKTOP (its number):
-- Desktop 1 is the image's own: the uid 1000 user, logged in by the display manager on display :0, its VNC server
+- Desktop 1 is the VM's own: the uid 1000 user, logged in by the display manager on display :0, its VNC server
   (x11vnc) on VNC_PORT and noVNC on NOVNC_PORT, the demo service `demo`. That session always runs (the VM's start
   waits for it); while the VM doesn't have desktop 1, only its demo and browser stop.
 - Desktop n (2 and up) is set up at every start (set_up_desktops): the user desktop<n> with its own home, a desktop
@@ -39,14 +43,21 @@ PROFILE = "sandbox"
 NOVNC_PORT = 6080
 VNC_PORT = 5900
 TERMINAL_PORT = 7681
-# In an image without a desktop (terminal only): no noVNC or VNC server, its terminals (ttyd) are the way in.
+# In a VM without a desktop (terminal only; only VMs from images Seraph built before 12-10 can be one): no noVNC or VNC
+# server, its terminals (ttyd) are the way in.
 NO_DESKTOP_FILE = "/etc/sandbox-no-desktop"
+# Every new VM is made from this official image: Ubuntu 24.04 with GNOME, from the Incus project's image server, which
+# Incus downloads once and keeps. What the app needs on top of it, SETUP_SCRIPT puts in once, right after launch.
+IMAGE = "images:ubuntu/24.04/desktop"
+SETUP_SCRIPT = Path(__file__).resolve().parent / "vm_setup.sh"
+# SETUP_SCRIPT takes a few minutes; this long and it failed.
+SETUP_SECONDS = 1800
 # A VM whose agent doesn't answer this long after it was started hung while booting (wait_agent).
 HUNG_BOOT_SECONDS = 180
 # The longest one `incus stop` may take (stop): the clean shut down's own 60 seconds and some, then the forced one.
 STOP_SECONDS = 120
 # The most desktops any VM can have (each VM's own max desktops is set up to this), and the screen size of desktops 2
-# and up (desktop 1's comes with the image). Desktop n's ports and screens (above) don't run into each other up to here.
+# and up (desktop 1's comes with the VM's own desktop). Desktop n's ports and screens (above) don't run into each other up to here.
 MAX_DESKTOPS = 32
 DESKTOP_SIZE = "1280x800"
 # How soon the kernel ends a process when memory runs out (-1000 never, 1000 first). Everything exec runs (the agents'
@@ -58,7 +69,7 @@ OOM_SCORE_ADJ = 900
 # this off. Set at launch, and before every start (VMs.start) for VMs made before this.
 FREE_PAGE_REPORTING = '[device "qemu_balloon"]\nfree-page-reporting = "on"'
 # Desktops 2 and up, as root at every start (set_up_desktops), with numbers (the VM's desktops, e.g. "1 3") and size
-# set before it. TigerVNC comes from the system's own packages, the first time. A terminal-only image gets only the
+# set before it. TigerVNC comes from the system's own packages, the first time. A terminal-only VM gets only the
 # users and demo services.
 DESKTOPS_SCRIPT = r"""
 set -e
@@ -121,7 +132,7 @@ for n in $(seq 2 $max); do
     chmod 440 /etc/sudoers.d/91-$user
     home=$(getent passwd $user | cut -d: -f6)
 
-    # Its own demo service, like desktop 1's demo (sandbox/image/base_layer.sh).
+    # Its own demo service, like desktop 1's demo (sandbox/vm_setup.sh).
     mkdir -p /opt/demo-$n
     if [ ! -f /opt/demo-$n/run.sh ]; then
         printf '#!/usr/bin/env bash\necho "No demo yet: the agent writes the start command here."\nexit 1\n' > /opt/demo-$n/run.sh
@@ -152,7 +163,7 @@ EOF
     mkdir -p $home/.vnc $home/.config/tigervnc $home/.config/autostart
     printf '$session = "%s";\n$localhost = "yes";\n$SecurityTypes = "None";\n$geometry = "%s";\n' $session $size > $home/.vnc/tigervnc.conf
     printf 'session=%s\nlocalhost\nsecuritytypes=none\ngeometry=%s\n' $session $size > $home/.config/tigervnc/config
-    # Desktop 1's VNC server starts with every desktop session (the image's autostart), but not in this one.
+    # Desktop 1's VNC server starts with every desktop session (vm_setup.sh's autostart), but not in this one.
     printf '[Desktop Entry]\nType=Application\nName=x11vnc\nHidden=true\n' > $home/.config/autostart/x11vnc.desktop
     echo yes > $home/.config/gnome-initial-setup-done
     chown -R $user: $home/.vnc $home/.config
@@ -303,6 +314,16 @@ class VM:
         if result.returncode != 0:
             raise VMError(f"Could not launch {self.name}: {result.stderr.strip()}")
 
+    def set_up_system(self) -> None:
+        """Put what the app needs on top of the official image (SETUP_SCRIPT), as root, in a VM just launched from it
+        (the VM must answer commands). A few minutes; most of it counts from the next boot."""
+        self.write_file("/root/vm_setup.sh", SETUP_SCRIPT.read_text(), "0755")
+        settings = f"NOVNC_PORT={NOVNC_PORT} VNC_PORT={VNC_PORT} TERMINAL_PORT={TERMINAL_PORT}"
+        result = self.exec_root(f"env {settings} bash /root/vm_setup.sh", timeout=SETUP_SECONDS)
+        if result.returncode != 0:
+            output = (result.stdout + result.stderr).strip()
+            raise VMError(f"Could not set up {self.name}: {output[-500:]}")
+
     def start(self) -> None:
         if self.status() == "Running":
             return
@@ -367,7 +388,7 @@ class VM:
         return None
 
     def exec(self, command: str, timeout: float = 600, input: str | None = None, tag: str | None = None) -> subprocess.CompletedProcess:
-        """Run a shell command as this desktop's user, in their home, with the image's PATH and SANDBOX_DESKTOP set.
+        """Run a shell command as this desktop's user, in their home, with the VM's PATH and SANDBOX_DESKTOP set.
 
         input is text for the command's stdin (e.g. a file's content); without it stdin is empty.
         tag runs it in a session of its own, with tag as the last word of its command line, so
@@ -470,7 +491,7 @@ class VM:
         return result.stdout.strip()
 
     def has_desktop(self) -> bool:
-        """False for a VM from a terminal-only image (it has NO_DESKTOP_FILE). Asks the VM, so it must answer commands."""
+        """False for a terminal-only VM (it has NO_DESKTOP_FILE). Asks the VM, so it must answer commands."""
         result = subprocess.run(["incus", "exec", self.name, "--", "test", "-f", NO_DESKTOP_FILE], capture_output=True, stdin=subprocess.DEVNULL)
         return result.returncode != 0
 

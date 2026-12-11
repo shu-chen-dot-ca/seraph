@@ -164,7 +164,7 @@ export default function VMSettings(props: { name: string }) {
     try {
       await api(`/api/vms/${encodeURIComponent(vmName)}/max_desktops`, { method: "PUT", body: { max_desktops: Number(shownMaxDesktops) } });
       setMaxDesktops(null);
-      toast.success(`${vmName} can have up to ${shownMaxDesktops} ${shownMaxDesktops === "1" ? "desktop" : "desktops"}.`);
+      toast.success("Saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -208,7 +208,7 @@ export default function VMSettings(props: { name: string }) {
     try {
       await api(`/api/vms/${encodeURIComponent(vmName)}/env`, { method: "PUT", body: { env: env } });
       setEnvEdited(false);
-      toast.success("Env vars saved. New shells in the VM see them.");
+      toast.success("Saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -230,7 +230,7 @@ export default function VMSettings(props: { name: string }) {
   return (
     <div className="h-full overflow-auto">
       <div className="max-w-2xl space-y-5 p-4">
-        {error !== "" && <p className="border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
+        {error !== "" && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
 
         <section>
           <h2 className="mb-1.5 border-b pb-1 font-semibold">Name</h2>
@@ -380,7 +380,7 @@ export default function VMSettings(props: { name: string }) {
                   />
                   <Input
                     className="min-w-0 flex-1 font-mono text-xs"
-                    placeholder={row.value === "" ? "empty: an agent asked for it, fill it in" : "value"}
+                    placeholder="Value"
                     type={row.shown ? "text" : "password"}
                     autoComplete="off"
                     spellCheck={false}
@@ -393,8 +393,8 @@ export default function VMSettings(props: { name: string }) {
                   <Button
                     variant="icon"
                     size="icon"
-                    aria-label={row.shown ? "Hide the value" : "Show the value"}
-                    title={row.shown ? "Hide the value" : "Show the value"}
+                    aria-label={row.shown ? "Hide" : "Show"}
+                    title={row.shown ? "Hide" : "Show"}
                     onClick={() => setRows(rows.map((other, i) => (i === index ? { ...other, shown: !other.shown } : other)))}
                   >
                     {row.shown ? <EyeOff /> : <Eye />}
@@ -430,7 +430,7 @@ export default function VMSettings(props: { name: string }) {
                 </Button>
                 {envEdited && (
                   <Button variant="ghost" size="sm" onClick={() => setEnvEdited(false)}>
-                    Discard changes
+                    Discard
                   </Button>
                 )}
               </div>
@@ -452,8 +452,7 @@ export default function VMSettings(props: { name: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {vmName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              The VM and everything inside it are removed for good. An agent holding it is interrupted, and agents aimed at it lose their
-              target VM.
+              The VM and everything in it are deleted. This can't be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

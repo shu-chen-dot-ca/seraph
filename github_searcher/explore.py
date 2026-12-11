@@ -113,7 +113,7 @@ from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions, ResultMessage,
 from github_searcher.agent.github_tools import GithubTools
 from github_searcher import secret_vault, token_usage
 from github_searcher import repo_strategy
-from github_searcher.claude_judge import AGENT_HOME, JudgeError, judge
+from github_searcher.claude_judge import AGENT_HOME, KEEP_CONVERSATIONS, JudgeError, judge
 from github_searcher.claude_models import MODELS, SIDE_MODEL
 from github_searcher.search import get_readme, get_repository, search_repositories
 from github_searcher.token_balancer import BALANCER
@@ -1122,6 +1122,7 @@ class Explore:
                     agents={"reader": reader},
                     permission_mode="dontAsk",
                     setting_sources=[],
+                    settings=KEEP_CONVERSATIONS,
                     strict_mcp_config=True,
                     cwd=str(AGENT_HOME),
                     effort="medium",

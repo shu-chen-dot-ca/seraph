@@ -62,9 +62,9 @@ repos first (quality over quantity: explore.py FAMOUS_STARS stars or more, then 
 then the fastest to merge outside PRs (their median, in whole days); ours stay first. The cards of a
 repo in its Removed column wait, ours too: the ones you deleted (repo_list.py removed), and the ones where every PR of
 yours was closed, none merged or open and no issue in progress, unless added to Target or taken out of Removed with
-none closed since (repo_list.py restored: another chance). So do the cards of a column
-whose switch is off on that page (take_from in the Automation's file, backend/automation_api.py), ours too; what is
-going there goes on. Only cards that are Catalog's own:
+none closed since (repo_list.py restored: another chance). The cards of a column whose switch is off on that page
+(take_from in the Automation's file, backend/automation_api.py) go last: only agents the switched-on columns leave
+idle take them; what is going there goes on. Only cards that are Catalog's own:
 no job (or only cancelled ones), not paused, open on GitHub, and, like Assign, with its Merge in and not fixed, out of
 scope or can't validate, and unlike Assign not claimed either: someone else is on it (assigned, or their open pull
 request closes it), so a second fix isn't wanted; nor maintainers only, waiting, no
@@ -79,6 +79,9 @@ in the Prioritized list's order (repo_list.py prioritized: its first repo matter
 are all at work, and its agent gets priority on its VM (Agents.set_priority: first in the VM's line, more CPU, until
 its tasks are over). Others race for those: openclaw#210803 (12-02) had someone else's PR up 75 minutes after it
 opened, 5 minutes before our agent had its fix. Its repo's Open PRs at once still hold it, as for every card.
+A new issue whose author, or whose repo's fixer, usually opens a fix PR within minutes of filing it
+(github_searcher/quick_fixes.py) isn't taken until that long after it was filed and its tags were read after that:
+their PR, if it came, makes it claimed (12-10: lance's fixer bot and a self-fixing author, openclaw's bot, won those).
 
 An issue one of our agents opened as you (open_issue in github_searcher/agent/work_tools.py, the Actions in inbox.py)
 is claimed for you on GitHub, and we never give one up: an agent always takes it, whatever its repo's Take issues and
@@ -129,7 +132,7 @@ import time
 import traceback
 from datetime import UTC, datetime, timedelta
 
-from backend.shared import agents, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, repo_signals, repo_strategies, repos
+from backend.shared import agents, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, quick_fixes, repo_signals, repo_strategies, repos
 from github_searcher.claude_models import COLUMN_MODELS
 from github_searcher.explore import FAMOUS_STARS, MAX_MEDIAN_DAYS_TO_MERGE, MIN_STARS
 from github_searcher.inbox import AUTOMATION_FILE
@@ -662,6 +665,15 @@ def take_from_catalog() -> None:
         stale = datetime.fromisoformat(tag["judged_at"]) < datetime.now(UTC) - timedelta(minutes=rules["refresh_catalog_minutes"] * 2)
         if stale and item["id"].lower() not in opened:
             continue
+        # A new issue whose author, or whose repo's fixer, usually opens a fix PR within minutes of filing
+        # (github_searcher/quick_fixes.py: lance's own fixer bot and its self-fixing author, openclaw's bot fixing its own
+        # issues): it waits until that long after filing, and until its tags were read after that, so their PR, if it
+        # came, makes it claimed first. Ours go anyway.
+        wait = quick_fixes.wait_minutes(item["repo"], (fact or {}).get("author"))
+        if wait > 0 and fact is not None and item["id"].lower() not in opened:
+            ready_at = datetime.fromisoformat(fact["created_at"]) + timedelta(minutes=wait)
+            if datetime.now(UTC) < ready_at or datetime.fromisoformat(tag["judged_at"]) < ready_at:
+                continue
         waiting.append(item["id"])
     # From the top: the board's order, ones not placed yet after (sorted keeps them in the order they were added).
     waiting.sort(key=lambda issue_id: board["order"].index(issue_id) if issue_id in board["order"] else len(board["order"]))
@@ -727,13 +739,18 @@ def take_from_catalog() -> None:
             models[repo] = COLUMN_MODELS[model]
     agents.repo_models = models
     agents.repo_columns = columns
-    # Removed's cards wait, ours too, and so do those of a column switched off on the page.
+    # Removed's cards wait, ours too. Those of a column switched off on the page are spare: taken only by agents the
+    # switched-on columns leave idle, after all of theirs (12-10: with only Prioritized and Contributed on, their few
+    # new issues left all 8 agents idle for a day).
     take_from = automation.get("take_from", {})
     kept = []
+    spare = []
     for issue_id in waiting:
         column = columns[issue_id.split("#")[0].lower()]
         if column != "removed" and take_from.get(column, True):
             kept.append(issue_id)
+        elif column != "removed":
+            spare.append(issue_id)
     waiting = kept
     # Quality over quantity: within a column, the best-known repos first (explore.py): FAMOUS_STARS stars or more, then
     # over MIN_STARS, then the rest, each in the order above. Stars from its signals, else from the Repos list.
@@ -761,7 +778,7 @@ def take_from_catalog() -> None:
     # Each card's chance of a merge, by its repo's strategy and its kind (repo_strategy.py), to a tenth: within a column,
     # the best chance first.
     chances = {}
-    for issue_id in waiting:
+    for issue_id in waiting + spare:
         tag = tags.get(issue_id) or {}
         chance = repo_strategies.chance(issue_id.split("#")[0], tag.get("kind"), tag.get("severity"))
         chances[issue_id] = round(chance or 0, 1)
@@ -802,6 +819,7 @@ def take_from_catalog() -> None:
     # others wait in Catalog, ours too; everything else goes on.
     if not automation.get("take_new", True):
         waiting = [issue_id for issue_id in waiting if columns[issue_id.split("#")[0].lower()] == "target"]
+        spare = []
 
     # A Prioritized repo's new issue (opened in the last FRESH_HOURS): before every other card but ours, in the
     # Prioritized list's order, also past Concurrent agents, and its agent gets priority on its VM (the top of this file).
@@ -820,6 +838,9 @@ def take_from_catalog() -> None:
         if issue_id.lower() in opened:
             rank[issue_id] = -1
     waiting.sort(key=lambda issue_id: rank[issue_id])
+    # The spare cards last, in the same order (sorted above by column, chance, stars and days).
+    spare.sort(key=lambda issue_id: (REPO_COLUMNS.index(columns[issue_id.split("#")[0].lower()]), -chances[issue_id], tiers[issue_id.split("#")[0].lower()], days[issue_id.split("#")[0].lower()]))
+    waiting = waiting + spare
 
     for issue_id in waiting:
         if room <= 0 and issue_id not in fresh:

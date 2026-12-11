@@ -47,7 +47,7 @@ before agents without it, more of the VM's CPU, its runs stopped last when memor
 back; it also ends by itself. The backend refuses it for an agent with no tasks going.
 
 compact is a slim version of this page for showing next to something else (no page uses it now): a slim header (the
-agent's name, a link to this page, where it is, Interrupt), the job it is on, and the conversation with the composer;
+agent's name, a link to this page, where it is, Stop), the job it is on, and the conversation with the composer;
 no tabs, target VM, context, job lists or Desktop. Esc interrupts only from the message box there.
 
 After Delete the app goes to the Dashboard (#/). Its jobs and drafts show as plain text: there are no pages for them.
@@ -113,7 +113,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AGENT_TONE, JOB_LABEL, JOB_TONE, StatusDot, VM_TONE } from "@/components/ui/status-dot";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, useLive, useLiveValue, useLoaded, type HistoryEntry, type VMStatus } from "@/live";
 import { cn } from "@/lib/utils";
 
@@ -550,7 +549,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
         return;
       }
       api(`/api/agents/${props.agentId}/interrupt`, { method: "POST" }).catch((err) => {
-        toast.error(`Could not interrupt: ${err instanceof Error ? err.message : err}`);
+        toast.error(`Could not stop: ${err instanceof Error ? err.message : err}`);
       });
     }
     window.addEventListener("keydown", onKeyDown);
@@ -653,7 +652,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
     try {
       await api(`/api/agents/${props.agentId}/queue/cancel`, { method: "POST", body: { index, text: message } });
     } catch (err) {
-      toast.error(`Could not take it out: ${err instanceof Error ? err.message : err}`);
+      toast.error(`Could not remove: ${err instanceof Error ? err.message : err}`);
     }
   }
 
@@ -661,7 +660,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
     try {
       await api(`/api/agents/${props.agentId}/interrupt`, { method: "POST" });
     } catch (err) {
-      toast.error(`Could not interrupt: ${err instanceof Error ? err.message : err}`);
+      toast.error(`Could not stop: ${err instanceof Error ? err.message : err}`);
     }
   }
 
@@ -704,7 +703,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
     if (agentsLoaded && (seen || historyError !== "")) {
       return (
         <div className="p-4 text-muted-foreground">
-          This agent doesn't exist (anymore).
+          Agent not found.
         </div>
       );
     }
@@ -778,7 +777,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
   async function skipChecks(id: string) {
     try {
       await api(`/api/jobs/${id}/skip_checks`, { method: "POST" });
-      toast.success("Checks skipped: the agent drafts the PR now.");
+      toast.success("Checks skipped");
     } catch (err) {
       toast.error(`Could not skip the checks: ${err instanceof Error ? err.message : err}`);
     }
@@ -817,9 +816,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
           {historyError !== "" && <div className="text-destructive">Could not load the conversation: {historyError}</div>}
           {historyLoaded && entries.length === 0 && !summary.busy && (
             <div className="py-8 text-center text-muted-foreground">
-              {summary.repo !== null
-                ? `Nothing yet. Ask ${summary.name} about the code, issues and pull requests, or tell it what to build: it writes the issue.`
-                : `Nothing yet. Tell ${summary.name} what to look for.`}
+              No messages yet.
             </div>
           )}
 
@@ -941,17 +938,17 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
         {pending > 0 && (
           <div className="mx-auto mb-2 max-w-4xl space-y-1">
             <div className="text-xs text-muted-foreground">
-              {pending} of {MAX_QUEUED} queued, each gets its own turn · Esc stops this turn and sends the next
+              {pending} of {MAX_QUEUED} queued
             </div>
             {queued.map((message, index) => (
               <div key={index} className="flex items-center gap-1 rounded-sm border border-dashed py-0.5 pr-0.5 pl-2 text-muted-foreground" title={message}>
                 <span className="min-w-0 flex-1 truncate">{message}</span>
                 <Button
                   size="icon-xs"
-                  variant="ghost"
+                  variant="icon"
                   className="shrink-0"
-                  title="Take it out: it won't be sent"
-                  aria-label="Cancel this queued message"
+                  title="Remove"
+                  aria-label="Remove"
                   onClick={() => cancelQueued(index, message)}
                 >
                   <X />
@@ -965,20 +962,12 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
           <Textarea
             className="max-h-48 min-h-14 resize-none"
             autoFocus={summary.history_length === 0}
-            placeholder={
-              pending >= MAX_QUEUED
-                ? `${MAX_QUEUED} messages wait; send more when one has gone in`
-                : summary.archived_at !== null
-                  ? `Message ${summary.name} (it comes back from the archive)`
-                  : summary.busy
-                  ? `Message ${summary.name} (sent when this turn ends)`
-                  : `Message ${summary.name}`
-            }
+            placeholder={pending >= MAX_QUEUED ? "Queue is full" : `Message ${summary.name}`}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={composerKeyDown}
           />
-          <Button size="icon" onClick={send} disabled={text.trim() === "" || pending >= MAX_QUEUED} aria-label="Send" title="Send (Enter)">
+          <Button size="icon" onClick={send} disabled={text.trim() === "" || pending >= MAX_QUEUED} aria-label="Send" title="Send">
             <ArrowUp />
           </Button>
         </div>
@@ -992,7 +981,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
         <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3">
           <StatusDot tone={AGENT_TONE[summary.status] ?? "gray"} />
           <h1 className="font-semibold">{summary.name}</h1>
-          <span className="font-mono text-xs text-muted-foreground" title="Its id: unique, and it never changes, also when renamed">
+          <span className="font-mono text-xs text-muted-foreground">
             {summary.id}
           </span>
           <Tabs value={pageTab} onValueChange={setPageTab}>
@@ -1015,7 +1004,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <span className="text-muted-foreground">Target VM</span>
-            <span title={locked ? `It can't change while ${summary.name} waits for or holds ${summary.vm}.` : undefined}>
+            <span title={locked ? `Locked while ${summary.name} uses or waits for ${summary.vm}` : undefined}>
               <Select value={summary.target_vm ?? NO_VM} onValueChange={setTargetVM} disabled={locked}>
                 <SelectTrigger className="w-40">
                   <SelectValue />
@@ -1036,26 +1025,22 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
               </Select>
             </span>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="ml-2 flex items-center gap-2">
-                  <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
-                    <span className={cn("block h-full", percent > 80 ? "bg-warn" : "bg-muted-foreground/70")} style={{ width: `${percent}%` }} />
-                  </span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {Math.round(summary.context_used / 1000)}k / {capText}
-                  </span>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>
-                Context: {summary.context_used.toLocaleString()} tokens. It is compacted at {capText}. Cost so far ${summary.cost_usd.toFixed(2)}.
-              </TooltipContent>
-            </Tooltip>
+            <span
+              className="ml-2 flex items-center gap-2"
+              title={`Context: ${summary.context_used.toLocaleString()} tokens, compacted at ${capText}\nCost: $${summary.cost_usd.toFixed(2)}`}
+            >
+              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+                <span className={cn("block h-full", percent > 80 ? "bg-warn" : "bg-muted-foreground/70")} style={{ width: `${percent}%` }} />
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {Math.round(summary.context_used / 1000)}k / {capText}
+              </span>
+            </span>
 
-            <Button variant="outline" size="sm" className="ml-2" onClick={interrupt} disabled={!summary.busy} title="Stop the current turn; the next queued message goes in (Esc)">
-              <Square /> Interrupt
+            <Button variant="outline" size="sm" className="ml-2" onClick={interrupt} disabled={!summary.busy}>
+              <Square /> Stop
             </Button>
-            <Button variant="outline" size="sm" onClick={compact} disabled={summary.history_length === 0} title="Summarize the conversation to free context">
+            <Button variant="outline" size="sm" onClick={compact} disabled={summary.history_length === 0}>
               <Minimize2 /> Compact
             </Button>
             <Button
@@ -1063,17 +1048,12 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
               size="sm"
               onClick={() => setPriority(!summary.priority)}
               disabled={summary.archived_at !== null}
-              title={
-                summary.priority
-                  ? "Its work goes first until its tasks are over. Click to take that back."
-                  : "Its work goes first until its tasks are over: it gets a VM before agents without priority, more of the VM's CPU, and its runs are stopped last when memory runs out."
-              }
             >
               <Flag /> {summary.priority ? "Remove priority" : "Give priority"}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label={`Actions for ${summary.name}`}>
+                <Button variant="icon" size="icon" aria-label={`Actions for ${summary.name}`}>
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -1091,7 +1071,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" disabled={summary.prs > 0} onSelect={() => setConfirmAction("delete")}>
                   <Trash2 /> Delete
-                  {summary.prs > 0 && <span className="ml-auto text-xs">made PRs: archive it</span>}
+                  {summary.prs > 0 && <span className="ml-auto text-xs">Has PRs</span>}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1103,8 +1083,8 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     {confirmAction === "archive"
-                      ? "It stops, its open jobs are cancelled and it leaves every VM queue. Its conversation stays: a message or a job brings it back."
-                      : "Its conversation is deleted, its open jobs are cancelled and it leaves every VM queue."}
+                      ? "Its open jobs are cancelled. Its conversation is kept."
+                      : "Its conversation is deleted and its open jobs are cancelled."}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -1124,7 +1104,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
       {props.compact && (
         <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3">
           <StatusDot tone={AGENT_TONE[summary.status] ?? "gray"} />
-          <a href={`#/agents/${summary.id}`} className="truncate font-semibold hover:underline" title="Its own page">
+          <a href={`#/agents/${summary.id}`} className="truncate font-semibold hover:underline">
             {summary.name}
           </a>
           <span className="truncate text-muted-foreground">
@@ -1134,8 +1114,8 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
             {summary.status === "using_vm" && `using ${summary.vm}`}
             {summary.busy && summary.status !== "working" && " · working"}
           </span>
-          <Button variant="outline" size="sm" className="ml-auto shrink-0" onClick={interrupt} disabled={!summary.busy} title="Stop the current turn; the next queued message goes in (Esc in the message box)">
-            <Square /> Interrupt
+          <Button variant="outline" size="sm" className="ml-auto shrink-0" onClick={interrupt} disabled={!summary.busy}>
+            <Square /> Stop
           </Button>
         </div>
       )}
@@ -1143,7 +1123,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
       {summary.archived_at !== null && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-muted-foreground">
           <Archive className="size-3.5" />
-          Archived {new Date(summary.archived_at).toLocaleString()}. Its conversation is kept; a message brings it back.
+          Archived {new Date(summary.archived_at).toLocaleString()}
           <Button variant="outline" size="xs" className="ml-auto" onClick={() => archive("unarchive")}>
             <ArchiveRestore /> Unarchive
           </Button>
@@ -1163,14 +1143,13 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
                 variant="outline"
                 size="xs"
                 className="ml-auto"
-                title="Let the agent draft the PR now, without waiting for the project's tests to pass and without a reviewer."
                 onClick={() => skipChecks(job.id)}
               >
                 Skip checks
               </Button>
             )}
           </div>
-          {stuck !== "" && <div className="text-xs text-warn">No activity for {stuck}: it may be stuck, or running something slow.</div>}
+          {stuck !== "" && <div className="text-xs text-warn">No activity for {stuck}</div>}
         </div>
       )}
 
@@ -1265,11 +1244,11 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
                               </span>
                               {job.status === "queued" && (
                                 <Button
-                                  variant="ghost"
+                                  variant="icon"
                                   size="icon-xs"
                                   className="ml-auto shrink-0"
                                   aria-label={`Remove ${job.id}`}
-                                  title="Remove it from the queue: the job is cancelled and the agent is told"
+                                  title="Remove"
                                   onClick={() => removeJob(job.id)}
                                 >
                                   <X />
@@ -1321,8 +1300,7 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
                         <button
                           type="button"
                           className="absolute inset-0 cursor-zoom-in"
-                          aria-label={`Show the desktop of ${deskVM} big`}
-                          title="Show it big"
+                          aria-label={`Open the desktop of ${deskVM}`}
                           onClick={() => setDeskBig(true)}
                         />
                       </>
@@ -1347,14 +1325,13 @@ export default function AgentChat(props: { agentId: string; compact?: boolean })
                 <Dialog open={deskBig && deskReady && deskUrl !== null} onOpenChange={setDeskBig}>
                   <DialogContent className="flex h-[90vh] flex-col gap-2 sm:max-w-[95vw]">
                     <DialogHeader>
-                      <DialogTitle>Desktop of {deskVM}</DialogTitle>
-                      <DialogDescription>
-                        Only to watch: nothing you do here reaches the VM. To use it, open{" "}
+                      <DialogTitle>
+                        Desktop of{" "}
                         <a href={`#/vms/${deskVM}`} className="text-primary hover:underline" onClick={() => setDeskBig(false)}>
-                          its page
+                          {deskVM}
                         </a>
-                        .
-                      </DialogDescription>
+                      </DialogTitle>
+                      <DialogDescription className="sr-only">View only</DialogDescription>
                     </DialogHeader>
                     {deskUrl !== null && <LiveDesktop url={deskUrl} viewOnly className="min-h-0 flex-1 overflow-hidden rounded-md bg-black" />}
                   </DialogContent>

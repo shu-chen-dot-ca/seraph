@@ -9,7 +9,6 @@ from git's origin remote (vite.config.ts), so no account name is written here; n
 
 The page lives in the URL hash, so refresh and back/forward work and switching pages never reloads:
   #/ (Dashboard.tsx)
-  #/vms?tab=images (the Dashboard on the Images tab of its Virtual machines)
   #/vms/<vm name> (the Dashboard with that VM's page, VMPage.tsx, open in a dialog)
   #/vms/<vm name>?desktop=<n> (the same, with desktop n filling the VM page's Overview)
   #/agents/<agent id> (AgentChat.tsx, opened from the VM pages)
@@ -27,7 +26,6 @@ import UpdateDialog from "@/UpdateDialog";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import TitleTooltips from "@/components/ui/title-tooltips";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, useLive, type GithubAccountStatus } from "@/live";
 
 const PAGES = ["vms", "agents"];
@@ -92,12 +90,7 @@ export default function App() {
     page = "dashboard";
   }
   const query = new URLSearchParams(queryPart ?? "");
-  // #/vms... is the Dashboard: its Virtual machines on Images, or a VM's page in a dialog over it.
-  const vmsTabText = query.get("tab");
-  let vmsTab: "vms" | "images" = "vms";
-  if (page === "vms" && id === null && vmsTabText === "images") {
-    vmsTab = vmsTabText;
-  }
+  // #/vms... is the Dashboard, with a VM's page in a dialog over it.
   // #/vms/vm1?desktop=2: the VM's page opens on desktop 2.
   let vmDesktop: number | null = null;
   if (page === "vms" && id !== null && query.get("desktop") !== null) {
@@ -163,8 +156,7 @@ export default function App() {
       {account !== null && account.connected && (
         <button
           type="button"
-          className="mr-1 flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          title="Your GitHub account"
+          className="mr-1 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={() => openSettings("account")}
         >
           <img src={`https://github.com/${account.login}.png?size=40`} alt="" className="size-5 rounded-full" />
@@ -176,9 +168,9 @@ export default function App() {
           href={__REPO_URL__}
           target="_blank"
           rel="noreferrer"
-          className="flex size-7 items-center justify-center rounded-sm text-muted-foreground hover-line"
-          title="This repo on GitHub"
-          aria-label="This repo on GitHub"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover-line"
+          title="GitHub"
+          aria-label="GitHub"
         >
           {/* GitHub's mark (lucide has no brand icons). */}
           <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
@@ -190,11 +182,11 @@ export default function App() {
   );
 
   return (
-    <TooltipProvider>
+    <>
       <div className="flex h-full flex-col">
         <main className="relative min-h-0 flex-1 overflow-hidden">
           {(page === "dashboard" || page === "vms") && (
-            <Dashboard vm={page === "vms" ? id : null} vmDesktop={vmDesktop} vmsTab={vmsTab} onOpenSettings={openSettings} appButtons={appButtons} />
+            <Dashboard vm={page === "vms" ? id : null} vmDesktop={vmDesktop} onOpenSettings={openSettings} appButtons={appButtons} />
           )}
           {page === "agents" && id !== null && <AgentChat key={id} agentId={id} />}
         </main>
@@ -212,6 +204,6 @@ export default function App() {
       <UpdateDialog open={updateOpen} onOpenChange={setUpdateOpen} />
       <Toaster theme={theme} position="bottom-right" />
       <TitleTooltips />
-    </TooltipProvider>
+    </>
   );
 }

@@ -328,7 +328,25 @@
   :where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], .cursor-pointer):hover {
     transition-duration: 0ms;
   }
+
+  /* Keyboard focus, for anything that doesn't draw its own (Button, Input, Select and Tabs draw a 3px ring/50 ring):
+     the same accent ring, as an outline. */
+  :where(a, button, summary, [role="button"], [role="tab"], [tabindex]):focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--ring) 50%, transparent);
+    outline-offset: 1px;
+  }
+
+  :where(button, [role="button"]):not(:disabled) {
+    cursor: pointer;
+  }
 }
+
+/* The shared states, so every page uses the same ones:
+   - Rows (list and table rows you can point at): hover:bg-accent/50, the selected one bg-selected.
+   - Text buttons and links inside a row or header (not Button): rounded-md hover:bg-accent hover:text-foreground.
+   - Icon-only controls: Button variant="icon" (hover-line, below) with title and aria-label naming them.
+   - Menu and select items: focus:bg-accent (components/ui).
+   - Tooltips: a title attribute; components/ui/title-tooltips.tsx draws every one the same way. */
 
 /* A page fades up into place as it opens, like OpenClaw's cards rising in (shorter, so it never feels slow).
    Each page is a direct child of App's <main>; a kept VM page plays it again when it is shown. */
@@ -407,3 +425,9 @@
   outline-color: color-mix(in oklab, var(--primary) 50%, transparent);
 }
 
+
+/* Keyboard focus on a hover-line element that draws no ring of its own (Button draws one). */
+.hover-line:focus-visible:not([data-slot="button"]) {
+  outline: 2px solid color-mix(in oklab, var(--ring) 50%, transparent);
+  outline-offset: 1px;
+}

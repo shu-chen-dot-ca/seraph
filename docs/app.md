@@ -12,7 +12,7 @@
 | **Issues** | **Assign** gives an issue to an agent. Issues being worked on show their progress in the sidebar. Grouped under their repo's tag, like Repos; a click on a tag folds it. |
 | **Jobs** | Open, queued, working, waiting, done or cancelled, each with its steps, notes and drafts |
 | **Agents** | Each agent has a chat, a live view of its desktop, its jobs, and its **Artifacts** (files it keeps) |
-| **VMs** | Each VM's desktops, line of agents, notes and usage. **Images** and **Defaults** are tabs here. |
+| **VMs** | Each VM's desktops, line of agents, notes and usage. |
 | **Resource** | This computer's CPU, memory, GPU, disk, network and battery, and what each VM uses |
 
 ## GitHub

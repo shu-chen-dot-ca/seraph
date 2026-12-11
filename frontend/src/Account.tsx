@@ -91,7 +91,7 @@ export default function Account(props: { open: boolean; scrollTo: boolean }) {
   return (
     <section ref={sectionRef} className="scroll-mt-4">
       <div className="mb-2 font-medium">Account</div>
-      {error !== "" && <p className="mb-2 border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
+      {error !== "" && <p className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-destructive">{error}</p>}
       {account === null && error === "" && (
         <div className="flex items-center gap-2 text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" /> Loading…

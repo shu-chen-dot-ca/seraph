@@ -21,9 +21,9 @@ never below how many it has. One can be added up to that or any one removed at a
 desktop nobody needs anymore or taken back in a full VM), as long as one is left. Every start sets them up in the VM (VM.set_up_desktops) and gives each its
 own agents' browser.
 
-"image" is the name of the image it was made from (sandbox/images.py) and "image_fingerprint" the exact
-build, since an image can be rebuilt or renamed later. A fork (a copy of a stopped VM, see VMs.fork) has its
-source's image and "forked_from" names the source.
+"image" is the image it was made from: the official one (sandbox/vm.py IMAGE) for every VM made since 12-10, the
+name of an image Seraph built itself (like dev-vm) for older ones. "image_fingerprint" is that image's Incus
+fingerprint. A fork (a copy of a stopped VM, see VMs.fork) has its source's image and "forked_from" names the source.
 
 "on" is the VM's last state as Seraph left it: True once it started (a create, a fork, a start), False once it was shut
 down (Shut down, an agent's stop, Seraph's own). When Seraph starts (backend/app.py), a VM that was on and is off
@@ -87,7 +87,7 @@ can be renamed too. A new VM whose Incus name is still taken that way gets a num
 
 Incus is the truth: an Incus VM with the prefix but no record (e.g. data/ was deleted) gets a
 new record, so it shows up and can be used or deleted. It is looked for at start and every
-SCAN_SECONDS. The image builder VM is never one of them.
+SCAN_SECONDS.
 
 Status: creating -> running -> stopping -> stopped -> starting -> running, or failed.
 "missing" means the Incus VM is gone. Only one lifecycle action runs on a VM at a time;
@@ -111,7 +111,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 
-from sandbox.vm import FREE_PAGE_REPORTING, MAX_DESKTOPS, PROFILE, VM, VMError
+from sandbox.vm import FREE_PAGE_REPORTING, IMAGE, MAX_DESKTOPS, PROFILE, VM, VMError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -119,8 +119,6 @@ VMS_DIR = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" /
 GLOBAL_ENV_PATH = PROJECT_ROOT / os.environ.get("DATA_DIR", str(Path.home() / "seraph" / "data")) / "global_env.json"
 # The update check's copy of the app sets check- (github_searcher/updates.py), so its VMs are apart.
 VM_PREFIX = os.environ.get("SANDBOX_VM_PREFIX", "sandbox-")
-# The VM that builds the image may have the same prefix but is not one of ours.
-BUILD_VM = "session-image-build"
 OFFLINE_ACL = "sandbox-offline"
 VM_ENV_FILE = "/etc/profile.d/sandbox-env.sh"
 # A new VM's size, what New VM offers, and the memory this computer always keeps free.
@@ -129,7 +127,7 @@ CPUS_ALLOWED = [2, 4, 8, 12, 16]
 MEMORY_GB_DEFAULT = 8
 MEMORY_GB_ALLOWED = [4, 8, 16, 32, 40, 48]
 DISK_GB_DEFAULT = 128
-# The image's own disk is 48GB (image_build.py BUILD_DISK), so less won't fit.
+# Room for the desktop, the browser and a few repos with their builds.
 DISK_GB_MIN = 48
 DISK_GB_MAX = 512
 MAX_DESKTOPS_DEFAULT = 5
@@ -180,7 +178,7 @@ class VMRecord:
         self.name = record["name"]
         self.incus_name = record["incus_name"]
         self.vm = VM(record["incus_name"])
-        # Records from before images could be picked have none; refresh() reads the fingerprint from Incus.
+        # Records from before the image was written down have none; refresh() reads the fingerprint from Incus.
         self.image = record.get("image", "")
         self.image_fingerprint = record.get("image_fingerprint", "")
         self.cpus = record["cpus"]
@@ -351,7 +349,9 @@ class VMRecord:
     # --- Lifecycle -------------------------------------------------------------
 
     def launch(self) -> None:
-        """Make the Incus VM and wait until its desktop is up (about a minute). Nothing is cloned.
+        """Make the Incus VM from the official image, put what the app needs on top (VM.set_up_system), restart it and
+        wait until its desktop is up. Minutes: the first VM also waits for Incus to download the image. Nothing is
+        cloned.
 
         If it fails the record stays, as "failed", so the user sees why and can delete it.
         """
@@ -363,6 +363,12 @@ class VMRecord:
             self.save()
             self.vm.launch(self.image, PROFILE, self.cpus, self.memory_gb, f"{self.disk_gb}GiB")
             self.image_fingerprint = self.vm.base_image()
+            self.vm.wait_agent()
+            self.vm.guard_shadow_stack()
+            self.vm.set_up_system()
+            # The desktop set_up_system made (X11, logged in by itself) and the kernel argument start with the next boot.
+            self.vm.stop()
+            self.vm.start()
             self.vm.wait_ready()
             self.vm.guard_memory()
             self.vm.guard_shadow_stack()
@@ -442,7 +448,7 @@ class VMRecord:
                 self.pending_memory_gb = None
             # Keep MIN_FREE_RAM_GB of this machine's memory for itself. A VM takes its memory bit by bit as it uses it,
             # not all at start, so this goes by the machine's whole memory less the whole memory of every other running
-            # VM (image builds too), not by what is free right now.
+            # VM, not by what is free right now.
             total_gb = int(Path("/proc/meminfo").read_text().split("MemTotal:")[1].split()[0]) / 1024 / 1024
             result = subprocess.run(["incus", "list", "--format", "json"], capture_output=True, stdin=subprocess.DEVNULL, text=True)
             others_gb = 0
@@ -958,7 +964,7 @@ class VMs:
             check=True,
         )
         for incus_name in result.stdout.split():
-            if not incus_name.startswith(VM_PREFIX) or incus_name == BUILD_VM:
+            if not incus_name.startswith(VM_PREFIX):
                 continue
             name = incus_name[len(VM_PREFIX):]
             with self.lock:
@@ -1125,9 +1131,9 @@ class VMs:
             raise VMsError(f"There is no VM {name}")
         return record
 
-    def create(self, name: str, image: str, cpus: int, memory_gb: int, disk_gb: int, max_desktops: int = MAX_DESKTOPS_DEFAULT) -> VMRecord:
-        """Make a VM from an image (its name), with one desktop and room for max_desktops. Returns at once with status
-        "creating"; launching takes about a minute in a thread."""
+    def create(self, name: str, cpus: int, memory_gb: int, disk_gb: int, max_desktops: int = MAX_DESKTOPS_DEFAULT) -> VMRecord:
+        """Make a VM from the official image (sandbox/vm.py IMAGE), with one desktop and room for max_desktops. Returns at
+        once with status "creating"; launching and setting it up take minutes in a thread."""
         if not re.fullmatch(NAME_PATTERN, name):
             raise VMsError("The name must start with a letter and have only a-z, 0-9 and -, at most 31 characters")
         if cpus not in CPUS_ALLOWED:
@@ -1169,7 +1175,7 @@ class VMs:
                 {
                     "name": name,
                     "incus_name": incus_name,
-                    "image": image,
+                    "image": IMAGE,
                     "image_fingerprint": "",
                     "cpus": cpus,
                     "memory_gb": memory_gb,

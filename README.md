@@ -45,7 +45,7 @@ A Python backend and a React web app run on the host computer. Anything download
 | Folder | What it does |
 |---|---|
 | [github_searcher/](github_searcher/) | The engine: finds and measures projects (`explore.py`, `repo_signals.py`), checks issues (`issue_tags.py`), runs jobs and agents (`jobs.py`, `agents.py`, `agent/`), keeps drafts and tracks pull requests (`inbox.py`, `pr_tracking.py`) |
-| [sandbox/](sandbox/) | The VMs: creates and runs them (`vms.py`, `vm.py`), shares desktops between agents (`vm_queue.py`), builds images from one `image.yaml` (`image_build.py`) |
+| [sandbox/](sandbox/) | The VMs: creates and runs them (`vms.py`, `vm.py`), shares desktops between agents (`vm_queue.py`), sets up new VMs on the official Ubuntu image (`vm_setup.sh`) |
 | [backend/](backend/) | FastAPI server: one file per page, and a WebSocket that pushes live updates (`app.py`) |
 | [frontend/](frontend/) | React and TypeScript web app: Dashboard, Pull requests, Repositories, Blockers, Virtual machines, Automation |
 | [deploy/](deploy/) | Installs each release to a separate live copy and rolls back one that fails |
@@ -80,7 +80,7 @@ scp deploy/setup-server.sh you@server:
 ssh -t you@server bash setup-server.sh owner/name
 ```
 
-Then build an image and a VM under Virtual machines, and turn things on under Automation. See [Setup](docs/setup.md).
+Then make a VM under Virtual machines, and turn things on under Automation. See [Setup](docs/setup.md).
 
 More: [Setup](docs/setup.md) · [How it works](docs/how-it-works.md) · [Sandbox VMs](docs/sandbox.md) · [Security](docs/security.md) · [Live copy](docs/live-copy.md) · [Development](docs/development.md)
 

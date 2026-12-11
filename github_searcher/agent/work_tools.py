@@ -17,8 +17,10 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   COLLABORATOR, or someone who merged its PRs) and the PR's reviewers (people, not bots) get answers: reply_to is
   refused in a conversation only bots wrote in (unless it resolves it), and in an organization where an earlier one had
   to go below the PR. A follow_up job's thread gets one comment of ours per round: a comment below it, or a new version with a body
-  (its comment), is refused while one of ours is there or waits with nobody else writing since (threads_other_at, from
-  read_issue; grimmory#3112 got eleven). A fix_issue job takes one comment only: the claim on its issue, made
+  (its comment), is refused while one of ours is there or waits with nobody else writing since (a comment, a review or
+  a comment on lines of code, read from GitHub right then; grimmory#3112 got eleven). A command the project's rules
+  require after every push (a review bot's trigger, quoted from its repo file) goes as a comment of its own, once per
+  version, and doesn't count for the round. A fix_issue job takes one comment only: the claim on its issue, made
   on every one once the agent decided the issue still stands and took the job past understand (repowise#5421's claim
   was posted by its repo's Level of automation two seconds after it was drafted, and then the issue turned out fixed),
   so nobody else takes the issue meanwhile ("Claim owner/name#n" in the Inbox). A job that ends (close_issue, job_update
@@ -64,7 +66,8 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   waits at a time: draft_pr with pr refuses while another job's waits (in review, in the Inbox, or approved and not sent
   yet) and names whose (openmed#5511 got a version from one agent and a rebase of the same commit from another), and the
   app gives the PR's follow-ups to the agent that holds it (Agents.follow_up). A comment or edit of the same job goes out
-  only after its version is on GitHub (github_account.py).
+  only after its version is on GitHub (github_account.py), so draft_edit's with_version (the text goes with a new version
+  of this job) refuses until that version is drafted: one drafted before went out at once.
   Every PR draft has a checklist (each point that was asked: the issue's requirements, or the reviewers' points for a
   new version, done or not and how it was shown) and also_tested (the cases of the same kind beyond the asked example
   that the agent ran), so the user sees the gaps before approving, and maintainers don't find them one round at a time.
@@ -137,7 +140,7 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   screenshots of its VM there, and copies files between it and the VM it holds; never anywhere else on this
   computer, and it can't delete anything there. It shows one of its pictures in chat as ![...](artifact:path).
 - Its name is agent-N; only the user renames it (agents.py, name_by).
-- VMs: the agent sees every VM with what its image has (sandbox/images.py lists each image once) and
+- VMs: the agent sees every VM with the image it was made from and
   its notes, and picks the one that suits its jobs as its target VM (the user can set it too). It can't make VMs.
   It joins its target VM's queue (sandbox/vm_queue.py) and releases the VM when its jobs there are done. While
   only its run goes (a test suite, a build), it keeps its desktop and sleeps (agents.py).
@@ -185,7 +188,6 @@ from sandbox.agent import long_runs
 from sandbox.agent.computer_use import Computer, ComputerError
 from sandbox.agent.tools import HIDE_MIN_LENGTH
 from sandbox.file_transfer import FileTransferError, to_vm
-from sandbox.images import load_inventory
 from sandbox.vms import VMsError
 
 # The job statuses an agent may set. "queued" and "waiting_on_user" are set by the app.
@@ -347,7 +349,8 @@ class WorkTools:
         # line for the agent ("" when nobody). A claim and taking the issue refuse while it is set.
         self.threads_taken = {}
         # When someone other than the user last wrote on each issue or PR it read (owner/name#n, lower case): GitHub's
-        # time, None when nobody did. Our round there ends with it: one comment of ours until then (draft_comment, draft_pr).
+        # time, None when nobody did. Our round there ends with it: one comment of ours until then. draft_comment and
+        # draft_pr read it again from GitHub before they decide, and keep it here too.
         self.threads_other_at = {}
 
     def list(self) -> list:
@@ -448,6 +451,12 @@ class WorkTools:
                 "bot's sign line, a bot command or a resolved conversation the rules require; asking a rating bot for a new review "
                 "once the PR is updated for its verdict is such a command). One comment of ours below a thread per round: refused while one is there or "
                 "waits in the Inbox with nobody else writing since, a new version's comment too, so say it all in one. "
+                "A command the project's rules require after every push (a review bot's trigger) is the exception: it goes as "
+                "a comment of its own, never as a line of a longer comment (such a bot reacts only to a comment that is just "
+                "the command), right after the version: body only the command, with bot_command_rule (the rule word for word) "
+                "and bot_command_rule_file (the repo file it is in), checked there. It isn't the round's comment and the round "
+                "doesn't refuse it; one per version. A bot whose comments and project name no way to ask reviews new commits "
+                "by itself: nothing to send then. "
                 "body is the comment as it would be posted. reply_to: on a PR, the id of a comment in one of its conversations "
                 "on lines of code (read_issue's conversations), to answer in that conversation instead of below the PR: only "
                 "one a person wrote in, not only bots (or with resolve), and refused in an organization that doesn't let the app answer "
@@ -472,6 +481,8 @@ class WorkTools:
                         "resolve": {"type": "boolean"},
                         "emoji_rule": {"type": "string", "description": "Only when the project's rules require emoji in comments: that rule, word for word as the repo writes it."},
                         "emoji_rule_file": {"type": "string", "description": "The repo file emoji_rule is in, e.g. 'AGENTS.md' or 'docs/CONTRIBUTING.md'."},
+                        "bot_command_rule": {"type": "string", "description": "Only for a command the project's rules require after every push: that rule, word for word as the repo writes it."},
+                        "bot_command_rule_file": {"type": "string", "description": "The repo file bot_command_rule is in, e.g. 'AGENTS.md'."},
                         "project": {"type": "string", "description": "One line: what the project is, e.g. 'matplotlib: a Python library that draws charts'."},
                         "problem": {"type": "string", "description": "What the issue is about: what goes wrong, for whom, when. Specific, 1 to 2 sentences."},
                         "why": {"type": "string", "description": "Why post this comment now, in 1 to 2 sentences. For a claim, that the user takes it on, and the rule that asks for it if any."},
@@ -488,7 +499,9 @@ class WorkTools:
                 "whole new title, body the whole new description, as they would be on GitHub (leave one out to keep it as it "
                 "is). The app reads the text as it is now and shows the user the change. Nothing is changed yet: the user "
                 "decides, approving changes it on GitHub as them, and you get a message with their decision. project, problem "
-                "and why are only for the user. " + PLAIN,
+                "and why are only for the user. with_version (a follow_up job's): true when the new text goes with a new "
+                "version you make in this job: draft that version first (refused before); the text goes out right after it. "
+                "false when no new version comes with it. " + PLAIN,
                 {
                     "type": "object",
                     "properties": {
@@ -496,6 +509,7 @@ class WorkTools:
                         "target": {"type": "string"},
                         "title": {"type": "string"},
                         "body": {"type": "string"},
+                        "with_version": {"type": "boolean", "description": "A follow_up job's: true when the new text goes with a new version of the PR made in this job."},
                         "project": {"type": "string", "description": "One line: what the project is, e.g. 'matplotlib: a Python library that draws charts'."},
                         "problem": {"type": "string", "description": "What was asked for, or what the text gets wrong now, in 1 to 2 sentences."},
                         "why": {"type": "string", "description": "Why this change to the text, in 1 to 2 sentences."},
@@ -924,7 +938,7 @@ class WorkTools:
                 "cloned and built, a service configured, what was added on top), oldest first, each with its id, who wrote "
                 "it, when, and on which desktop. Notes come in full for the repos of your jobs that aren't over and for the "
                 "whole VM (the user's, and those naming no repo of a job); other repos with notes are only listed, with "
-                "their desktops and whether any job is still open for them. repo (owner/name): that repo's notes on every "
+                "their desktops and whether any job or PR of ours is still open for them. repo (owner/name): that repo's notes on every "
                 "VM, in full. Use it to pick the VM that suits your jobs (choose_vm). You can't make VMs; only the user can.",
                 {"type": "object", "properties": {"repo": {"type": "string"}}, "required": []},
             )(self.vms_list),
@@ -951,12 +965,6 @@ class WorkTools:
                 "keep it unless it lacks what a job needs; then say why.",
                 {"name": str, "reason": str},
             )(self.choose_vm),
-            tool(
-                "image_packages",
-                "Search what a VM's image has installed: apt, pip, npm, cargo, snap, flatpak, VS Code extensions, Docker images "
-                "and Playwright browsers, by name (e.g. 'libpq', 'torch'). vm is a VM's name. Returns up to 200 matches.",
-                {"vm": str, "search": str},
-            )(self.image_packages),
             tool(
                 "queue_for_vm",
                 "Join your target VM's queue to work in it, on one of its desktops: each has its own screen, mouse, keyboard and "
@@ -1076,8 +1084,6 @@ class WorkTools:
             return "Looked at the VMs"
         if name == "choose_vm":
             return f"Chose {args.get('name')}: {args.get('reason')}"
-        if name == "image_packages":
-            return f"Searched {args.get('vm')}'s image for `{args.get('search')}`"
         if name == "queue_for_vm" and args.get("desktop"):
             return f"Queuing for desktop {args.get('desktop')} of {self.record['target_vm']}"
         if name == "queue_for_vm":
@@ -1451,15 +1457,73 @@ class WorkTools:
             title = f"Reply in a conversation on {target}"
             if resolve is not None:
                 title = f"Reply and resolve a conversation on {target}"
+        # A command the project's rules require after every push (a review bot's trigger) goes as a comment of its own: such
+        # a bot reacts only to a comment that is just the command (vimeo/psalm's ignored it as the last line of a push
+        # comment, and a maintainer had to post it himself). The agent quotes the rule word for word (bot_command_rule) with
+        # the repo file it is in (bot_command_rule_file), checked there like emoji_rule, and body is only the command as the
+        # rule writes it. It answers nobody, so it is not the round's comment: the round below doesn't refuse it, and it
+        # doesn't count there. One per version of the PR: refused while one waits or went out since our newest version.
+        command = " ".join((args.get("bot_command_rule") or "").split())
+        command_file = (args.get("bot_command_rule_file") or "").strip().removeprefix("./").strip("/")
+        if command and (job["kind"] != "follow_up" or reply_to is not None):
+            text = "bot_command_rule is only for a follow_up job's comment below the PR: leave it out."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        if command and ("\n" in args["body"].strip() or len(args["body"].strip()) > 80 or args["body"].strip() not in command):
+            text = f"With bot_command_rule, body is only the command, on one line, exactly as the rule writes it (\"{command}\")."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        if command:
+            try:
+                data = await asyncio.to_thread(get_contents, name.split("/")[0], name.split("/")[1], command_file)
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {command_file or 'bot_command_rule_file'} in {name}: {error}"}], "is_error": True}
+            rules = ""
+            if command_file and isinstance(data, dict) and data.get("encoding") == "base64":
+                rules = " ".join(base64.b64decode(data["content"]).decode("utf-8", errors="replace").split())
+            if command not in rules:
+                text = (
+                    f"{command_file or 'bot_command_rule_file'} in {name} doesn't say \"{command}\". Quote the project's rule "
+                    "word for word, with the file it is in (bot_command_rule_file). A command no rule of the project asks for "
+                    "isn't sent on its own: a bot that names no way to ask reviews new commits by itself."
+                )
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
+            title = f"Bot command on {target}"
+        # inbox.list() is newest first: up to our newest version of the PR.
+        for each in (self.agents.inbox.list() if command else []):
+            if each["kind"] == "pr" and each["status"] in ["pending", "approved"] and (each["update_of"] or "").lower() == target.lower():
+                break
+            if each["kind"] == "comment" and each["status"] in ["pending", "approved"] and each["title"] == title and each["body"].strip() == args["body"].strip():
+                text = f"{each['id']} ({each['status']}) already sends that command for the PR's newest version. Nothing more until a new version."
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
         # One comment of ours below a thread per round: once one is there or waits in the Inbox, with nothing anyone else
         # wrote after it, no other (grimmory#3112: an answer, then the push's comment saying the same). A new version's
-        # comment counts.
-        since = self.threads_other_at.get(target.lower())
+        # comment counts. Who wrote last is read from GitHub right now, every comment, review (when it was submitted) and
+        # comment on lines of code: an earlier read_issue may be an hour old, and tabularis#1727 and
+        # local-deep-research#10218 were refused with a maintainer's review after ours.
+        round_check = job["kind"] == "follow_up" and reply_to is None and not command
+        fresh = None
+        if round_check:
+            try:
+                fresh = await asyncio.to_thread(get_issue_in_full, name.split("/")[0], name.split("/")[1], int(target.split("#")[1]))
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {target}: {error}"}], "is_error": True}
+        login = (self.agents.your_repositories.github_account.status().get("login") or "").lower()
+        nodes = []
+        if fresh is not None:
+            nodes = fresh["comments"]["nodes"] + fresh.get("reviews", {"nodes": []})["nodes"]
+            for conversation in fresh.get("reviewThreads", {"nodes": []})["nodes"]:
+                nodes += conversation["comments"]["nodes"]
+        times = []
+        for node in nodes:
+            author = node["author"]["login"].lower() if node["author"] else "ghost"
+            if author != login:
+                times.append(node.get("submittedAt") or node["createdAt"])
+        since = max(times) if times else None
         ours = []
-        if job["kind"] == "follow_up" and reply_to is None:
+        if round_check:
+            self.threads_other_at[target.lower()] = since
             ours = self.agents.inbox.list()
         for each in ours:
-            if each["status"] not in ["pending", "approved"]:
+            if each["status"] not in ["pending", "approved"] or each["title"].startswith("Bot command on "):
                 continue
             if since is not None and datetime.fromisoformat(each["created_at"]) <= datetime.fromisoformat(since):
                 continue
@@ -1509,6 +1573,26 @@ class WorkTools:
         repo = target.split("#")[0]
         if "#" not in target or repo.count("/") != 1 or not target.split("#")[-1].isdigit():
             return {"content": [{"type": "text", "text": "target must be owner/name#number: the user's own PR or issue."}], "is_error": True}
+        # A new title and description for a new version this job makes go out only after that version is on GitHub
+        # (github_account.py holds a job's edit while its newest version waits). That needs the version drafted first: one
+        # drafted before it went out at once, and vimeo/psalm#16619's description named a rule its code only got with the
+        # push after. with_version says which it is.
+        if job["kind"] == "follow_up" and args.get("with_version") is None:
+            text = (
+                "Give with_version: true when the new text goes with a new version of the PR you make in this job, false "
+                "when no new version comes with it."
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        newest = None
+        for each in (self.agents.inbox.list() if args.get("with_version") is True else []):
+            if newest is None and each["job"] == job["id"] and each["kind"] == "pr" and each["update_of"] is not None:
+                newest = each
+        if args.get("with_version") is True and (newest is None or newest["status"] not in ["pending", "approved"]):
+            text = (
+                f"Draft the new version first (draft_pr with pr {target}), then this: the new title and description go out "
+                "right after that version is on GitHub, never before it."
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
         overview = {
             "project": (args.get("project") or "").strip(),
             "problem": (args.get("problem") or "").strip(),
@@ -1912,8 +1996,9 @@ class WorkTools:
                 maintainer = role in MAINTAINERS or (role != "BOT" and author in data["mergers"])
                 by_user = login != "" and author.lower() == login.lower()
                 code = [{"path": comment["path"], "text": comment["body"]} for comment in review["comments"]["nodes"]]
+                # When it was submitted: one started before our comment and submitted after it is after it.
                 result["pr"]["reviews"].append({
-                    "at": review["createdAt"], "author": author, "role": role, "maintainer": maintainer, "by_user": by_user,
+                    "at": review.get("submittedAt") or review["createdAt"], "author": author, "role": role, "maintainer": maintainer, "by_user": by_user,
                     "state": review["state"], "text": review["body"], "on_code": code,
                 })
             # The conversations on lines of code, with their replies: a comment's id is what draft_comment's reply_to
@@ -2933,14 +3018,37 @@ class WorkTools:
             return {"content": [{"type": "text", "text": "replaces is for a new PR in place of an old one: leave pr and rebase out."}], "is_error": True}
         # A new version's body is posted below the PR: one comment of ours per round there (draft_comment). When ours
         # already speaks for it, with nothing anyone else wrote after it, the push goes without one. An older version
-        # still waiting doesn't count: this one replaces it.
-        since = None
+        # still waiting doesn't count: this one replaces it, and neither does a bot command (draft_comment). Who wrote last
+        # is read from GitHub right now (every comment, review and comment on lines of code), not left to an earlier
+        # read_issue: with none since a restart, every comment of ours ever counted, and tabularis#1727 and
+        # local-deep-research#10218 lost their push comments with a maintainer's review after ours.
+        round_check = pr is not None and args["body"].strip() != ""
+        fresh = None
+        if round_check:
+            try:
+                fresh = await asyncio.to_thread(get_issue_in_full, repo.split("/")[0], repo.split("/")[1], int(pr.split("#")[1]))
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {pr}: {error}"}], "is_error": True}
+        login = (self.agents.your_repositories.github_account.status().get("login") or "").lower()
+        nodes = []
+        if fresh is not None:
+            nodes = fresh["comments"]["nodes"] + fresh.get("reviews", {"nodes": []})["nodes"]
+            for conversation in fresh.get("reviewThreads", {"nodes": []})["nodes"]:
+                nodes += conversation["comments"]["nodes"]
+        times = []
+        for node in nodes:
+            author = node["author"]["login"].lower() if node["author"] else "ghost"
+            if author != login:
+                times.append(node.get("submittedAt") or node["createdAt"])
+        since = max(times) if times else None
         ours = []
-        if pr is not None and args["body"].strip():
-            since = self.threads_other_at.get(pr.lower())
+        if round_check:
+            self.threads_other_at[pr.lower()] = since
             ours = self.agents.inbox.list()
         for each in ours:
             if since is not None and datetime.fromisoformat(each["created_at"]) <= datetime.fromisoformat(since):
+                continue
+            if each["title"].startswith("Bot command on "):
                 continue
             said = each["kind"] == "comment" and each["status"] in ["pending", "approved"] and each.get("reply_to") is None and (each["target"] or "").lower() == pr.lower()
             pushed = each["kind"] == "pr" and each["status"] == "approved" and (each["update_of"] or "").lower() == pr.lower() and each["body"].strip() != ""
@@ -4007,13 +4115,30 @@ class WorkTools:
         # it. In full: the notes for the repos of its jobs that aren't over, and the VM-wide ones (the user's, and those
         # naming no repo any job was for). The rest only as which repos, on which desktops, and whether any job is still
         # open for them. With repo: that repo's notes on every VM, in full.
+        # "no open job" tells an agent on a low disk it may delete that repo's folder (watch_room), so it follows the
+        # app's own clean_disks rule (agents.py): a repo is busy while any job for it isn't over (paused and waiting
+        # ones count; by its repo, thread or issue) or any PR of ours there is open, matched by name, not owner (a
+        # moved or renamed owner, or a clone of a fork, is the same folder). 12-10: a repo whose open PR had no job
+        # open at that moment was marked, and an agent deleted its 11 GB clone. PRs unknown: no repo is marked.
         known = set()
         busy = set()
         for job in await asyncio.to_thread(self.agents.jobs.list):
             if job["repo"]:
                 known.add(job["repo"].lower())
-            if job["repo"] and job["status"] not in CLOSED_STATUSES:
-                busy.add(job["repo"].lower())
+            if job["status"] in CLOSED_STATUSES:
+                continue
+            for name in [job.get("repo"), (job.get("thread") or "").split("#")[0], (job.get("issue") or "").split("#")[0]]:
+                if name:
+                    busy.add(name.split("/")[-1].lower())
+        prs_known = True
+        try:
+            tracking = json.loads((DATA_DIR / "pr_tracking.json").read_text())
+        except (OSError, ValueError):
+            tracking = {}
+            prs_known = False
+        for pr in tracking.get("prs", {}).values():
+            if pr["state"] == "open":
+                busy.add(pr["repo"].split("/")[-1].lower())
         mine = set()
         for job in self.agents.jobs.for_agent(self.agent_id):
             if job["repo"] and job["status"] not in CLOSED_STATUSES:
@@ -4054,8 +4179,8 @@ class WorkTools:
             for name in sorted(others):
                 numbers = ", ".join(str(number) for number in sorted(number for number in others[name] if number is not None))
                 line = f"{name} (desktop {numbers})" if numbers else name
-                if name not in busy:
-                    line += ", no open job"
+                if prs_known and name.split("/")[-1] not in busy:
+                    line += ", no open job or PR"
                 other_repos.append(line)
             disk_used_gb = vm_record.usage["disk_used_gb"]
             status = vm_record.status
@@ -4080,20 +4205,7 @@ class WorkTools:
                 "image": vm_record.image or None,
                 "notes": notes or ("none yet" if not vm_record.notes else "none for your jobs' repos or the whole VM"),
                 "other_repos_with_notes": other_repos,
-                "image_has": "not inspected yet",
             }
-            inventory = await asyncio.to_thread(load_inventory, vm_record.image_fingerprint)
-            if inventory is not None:
-                entry["image"] = inventory["image"]["name"]
-                entry["image_has"] = {
-                    "os": inventory["system"]["os"],
-                    "languages": [f"{item['name']} {item['version']}" for item in inventory["languages"]],
-                    "tools": [f"{item['name']} {item['version']}" for item in inventory["tools"]],
-                    "docker_images": [item["name"] for item in inventory["packages"] if item["kind"] == "docker"],
-                    "models": inventory["models"],
-                    "pip_packages": len([item for item in inventory["packages"] if item["kind"] == "pip"]),
-                    "apt_packages": len([item for item in inventory["packages"] if item["kind"] == "apt"]),
-                }
             vms.append(entry)
         if not vms:
             return {"content": [{"type": "text", "text": "There are no VMs. When a job needs one, queue_for_vm: you wait for one and get a message once there is."}]}
@@ -4105,22 +4217,6 @@ class WorkTools:
         except (ValueError, VMsError) as error:
             return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
         return {"content": [{"type": "text", "text": f"{args['name']} is your target VM now; your open jobs moved to it. Use queue_for_vm when ready."}]}
-
-    async def image_packages(self, args: dict) -> dict:
-        try:
-            vm_record = self.agents.vms.get(args["vm"])
-        except VMsError as error:
-            # Every name, so an agent that guessed one can pick a real one.
-            names = ", ".join(vm_record.name for vm_record in self.agents.vms.list()) or "none"
-            return {"content": [{"type": "text", "text": f"{error}. The VMs are: {names}."}], "is_error": True}
-        inventory = await asyncio.to_thread(load_inventory, vm_record.image_fingerprint)
-        if inventory is None:
-            text = f"{vm_record.name}'s image wasn't inspected yet, so its packages aren't listed. Check in the VM itself."
-            return {"content": [{"type": "text", "text": text}], "is_error": True}
-        search = args["search"].strip().lower()
-        matches = [item for item in inventory["packages"] if search in item["name"].lower()]
-        text = json.dumps({"image": inventory["image"]["name"], "found": len(matches), "packages": matches[:200]})
-        return {"content": [{"type": "text", "text": text}]}
 
     async def queue_for_vm(self, args: dict) -> dict:
         # No VM takes agents now (none running, or each suspended or shutting down) and it holds or waits for none: it

@@ -36,14 +36,13 @@ Under the top:
   again whenever one more is merged and when its dialog opens or closes); and Settings. A click anywhere on one opens
   its dialog (the Repositories dialog on its cards, ExploreDialog.tsx, BlockersDialog.tsx, FeedbackDialog.tsx,
   InsightsDialog.tsx, and SettingsDialog, which App owns: onOpenSettings).
-- Virtual machines, with two tabs in its header, the box as tall on both. VMs (#/): every VM's band (VMList.tsx)
-  with its CPU, Memory, Internet and Disk cards, how many run, and New VM (NewVMDialog). Images (#/vms?tab=images): the
-  images VMs start from (Images.tsx). A VM's name (#/vms/<name>) opens its page (VMPage.tsx: its desktop, Resources
-  and Settings) in a dialog over the Dashboard; closing it goes back to #/. App.tsx reads these from the address and passes them in (vm, vmsTab).
+- Virtual machines: every VM's band (VMList.tsx) with its CPU, Memory, Internet and Disk cards, how many run, and New
+  VM (NewVMDialog). A VM's name (#/vms/<name>) opens its page (VMPage.tsx: its desktop, Resources and Settings) in a
+  dialog over the Dashboard; closing it goes back to #/. App.tsx reads these from the address and passes them in (vm).
 - Agents: everything doing something now, a row each, working ones first (the most VM time first), then the waiting
   ones. Type: Fix, Follow-up or Review (the job an agent is on: working, or queued while its agent is in a turn, waits
   for one, or waits in a VM's line), Other (an agent in a turn with no job), Closed PRs (the one agent that reads
-  merged and closed PRs: how many it has open), Image (an image's agent in a turn), Fix all (Feedback's run), and the
+  merged and closed PRs: how many it has open), Fix all (Feedback's run), and the
   checks running now, a row each: the one-off questions to Claude (claude_judge.py). Those that read GitHub, and the
   closed PRs agent, are GitHub, with what they do in the next column (CHECKS); Explore's own planning is Explore. Then
   Issue or pull request (its repository and number only, opens it on GitHub), Step (or why it waits: for a turn, in a
@@ -70,13 +69,12 @@ import BlockersDialog from "@/BlockersDialog";
 import FeedbackDialog from "@/FeedbackDialog";
 import InsightsDialog, { type Insights } from "@/InsightsDialog";
 import RepositoryCards from "@/RepositoryCards";
-import Images from "@/Images";
 import NewVMDialog from "@/NewVMDialog";
 import VMList from "@/VMList";
 import VMPage from "@/VMPage";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
 import { JobProgressBar, useNow } from "@/components/ui/job-progress";
 import { api, useConnected, useLive, useLoaded, type AutomationData, type Job } from "@/live";
 import { cn } from "@/lib/utils";
@@ -146,12 +144,10 @@ type AgentRow = { key: string; type: string; target: string; url: string | null;
 type Line = { title: string; color: string; values: (number | null)[]; pieces: string[]; right: boolean; stroke: "solid" | "dashed" | "dotted" | "bar"; layer: number };
 
 // vm: the VM whose page is open in the dialog (#/vms/<name>), or null. vmDesktop: the desktop it opens on (?desktop=n).
-// vmsTab: the Virtual machines tab open.
-export default function Dashboard(props: { vm: string | null; vmDesktop: number | null; vmsTab: "vms" | "images"; onOpenSettings: (section: string | null) => void; appButtons: ReactNode }) {
+export default function Dashboard(props: { vm: string | null; vmDesktop: number | null; onOpenSettings: (section: string | null) => void; appButtons: ReactNode }) {
   const prs = useLive("prs");
   const jobs = useLive("jobs");
   const vms = useLive("vms");
-  const imagesData = useLive("images");
   const agents = useLive("agents");
   const automation = useLive("automation");
   const inbox = useLive("inbox");
@@ -503,27 +499,6 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
   // Blockers: the agents' approval requests still waiting for you.
   const blockers = inbox.filter((draft) => draft.kind === "approval" && draft.status === "pending").length;
 
-  // Virtual machines' tabs. Each has its own address (App.tsx), so a link can open one: VMs is the Dashboard's own.
-  const vmsTabs = (
-    <Tabs
-      value={props.vmsTab}
-      onValueChange={(value) => {
-        window.location.hash = value === "vms" ? "#/" : `#/vms?tab=${value}`;
-      }}
-    >
-      <TabsList>
-        <TabsTrigger value="vms" className="px-2.5">
-          VMs
-          <span className="text-xs text-muted-foreground tabular-nums">{vms.length}</span>
-        </TabsTrigger>
-        <TabsTrigger value="images" className="px-2.5">
-          Images
-          <span className="text-xs text-muted-foreground tabular-nums">{imagesData.images.length}</span>
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
-  );
-
   // Agents: everything doing something now, a row each (the module docstring). An agent's job is its working one, else its
   // oldest queued one, found in one pass over the jobs.
   const jobOf: Record<string, Job> = {};
@@ -581,9 +556,6 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
     const vm = agent.vm ?? job?.vm ?? "–";
     const desktop = agent.vm !== null ? agent.desktop : null;
     agentRows.push({ key: agent.id, type: type, target: target, url: url, job: job ?? null, wait: wait, vmSeconds: job?.vm_seconds ?? 0, tokens: agent.tokens_used, model: agent.model, vm: vm, desktop: desktop, activity: agent.activity });
-  }
-  for (const name of activity.images) {
-    agentRows.push({ key: `image:${name}`, type: "Image", target: name, url: null, job: null, wait: "", vmSeconds: 0, tokens: null, model: activity.models.image, vm: "–", desktop: null, activity: `Changing ${name}'s image.yaml` });
   }
   // The checks running now, a row each.
   for (const [what, count] of Object.entries(activity.checks)) {
@@ -862,13 +834,13 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
               {chart.key === "prs" && (
                 <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                   Open PR limit
-                  <input
+                  <Input
                     type="text"
                     inputMode="numeric"
                     placeholder="–"
                     value={limitText ?? limitSaved}
                     disabled={!automationLoaded}
-                    className="h-6 w-12 rounded-sm border bg-transparent px-1.5 text-right font-mono text-xs text-foreground tabular-nums outline-none placeholder:text-muted-foreground focus:border-ring"
+                    className="h-6 w-12 px-1.5 text-right font-mono text-xs tabular-nums"
                     onChange={(event) => {
                       // Only 1 to 999 goes in (or nothing: no limit); any other keystroke or paste is ignored.
                       if (/^([1-9][0-9]{0,2})?$/.test(event.target.value)) {
@@ -1189,26 +1161,19 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
             </button>
           </div>
 
-          {/* VMs and Images share one cell, the other one hidden, so the box is as tall on both tabs: the taller of the
-              two. Images brings its own header row, with these tabs in it. */}
-          <div className={cn(WIDGET, "grid")}>
-            <div className={cn("col-start-1 row-start-1 min-w-0", props.vmsTab !== "vms" && "invisible")}>
-              <div className={WIDGET_HEADER}>
-                {vmsTabs}
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {vms.filter((vm) => vm.status === "running").length} of {vms.length} running
-                </span>
-                <Button size="sm" className="ml-auto" onClick={() => setCreatingVM(true)}>
-                  <Plus /> New VM
-                </Button>
-              </div>
-              {vms.length === 0 && <div className="p-3 text-muted-foreground">No VMs yet.</div>}
-              <div className="[&>div:last-child]:border-b-0">
-                <VMList />
-              </div>
+          <div className={WIDGET}>
+            <div className={WIDGET_HEADER}>
+              <span className="truncate font-medium">Virtual machines</span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {vms.filter((vm) => vm.status === "running").length} of {vms.length} running
+              </span>
+              <Button size="sm" className="ml-auto" onClick={() => setCreatingVM(true)}>
+                <Plus /> New VM
+              </Button>
             </div>
-            <div className={cn("col-start-1 row-start-1 min-w-0", props.vmsTab !== "images" && "invisible")}>
-              <Images tabs={vmsTabs} />
+            {vms.length === 0 && <div className="p-3 text-muted-foreground">No VMs yet.</div>}
+            <div className="[&>div:last-child]:border-b-0">
+              <VMList />
             </div>
           </div>
 
@@ -1247,7 +1212,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                     }
                     return (
                       // What it is doing right now, on hover.
-                      <tr key={row.key} className="hover:bg-accent/40" title={row.activity || undefined}>
+                      <tr key={row.key} className="hover:bg-accent/50" title={row.activity || undefined}>
                         <td className={cn(td, "text-muted-foreground")}>{row.type}</td>
                         <td className={cn(td, "max-w-96 truncate")}>
                           {row.url === null && row.target}
@@ -1314,7 +1279,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                       </tr>
                     )}
                     {openedList.map((pr) => (
-                      <tr key={pr.id} className="hover:bg-accent/40">
+                      <tr key={pr.id} className="hover:bg-accent/50">
                         <td className={cn(td, "font-mono text-xs text-muted-foreground tabular-nums")}>
                           {new Date(pr.opened_at).toLocaleString("en", DATE_TIME)}
                         </td>
@@ -1359,7 +1324,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                       </tr>
                     )}
                     {finishedList.map((pr) => (
-                      <tr key={pr.id} className="hover:bg-accent/40">
+                      <tr key={pr.id} className="hover:bg-accent/50">
                         <td className={cn(td, "font-mono text-xs text-muted-foreground tabular-nums")}>
                           {new Date(pr.closed_at ?? 0).toLocaleString("en", DATE_TIME)}
                         </td>

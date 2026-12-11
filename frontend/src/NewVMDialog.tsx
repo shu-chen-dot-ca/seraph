@@ -1,13 +1,14 @@
 /*
-The New VM dialog: a name, the image it starts from, CPUs, memory, disk and max desktops, a number. The VM starts
+The New VM dialog: a name, the image it starts from (read-only), CPUs, memory, disk and max desktops, a number. The VM starts
 with one desktop, and agents (or you, with the + above it) add more up to max desktops; it can be changed at any time
 in the VM's Settings. Each desktop has its own screen, mouse, keyboard and home folder, so that many agents can work
 in the VM at the same time; each one also takes some memory (about 1 GB with its browser).
 
 The choices and defaults come from GET /api/vms/options (they live in sandbox/vms.py), including the first free
 name (vm1, vm2, ...). POST /api/vms answers at once with status "creating"; the VM shows up in the list
-right away through the live feed, and becomes "running" after about a minute. A new VM is empty:
-agents clone what they need. The image starts at the default one (set in the VMs page's Images tab).
+right away through the live feed, and becomes "running" after a few minutes (the backend puts what the app needs on top
+of the image first). A new VM is empty: agents clone what they need. The image is the official one every new VM is
+made from (the live feed's images topic, sandbox/vm.py IMAGE).
 */
 
 import { Loader2 } from "lucide-react";
@@ -24,8 +25,6 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
   const [options, setOptions] = useState<VMOptions | null>(null);
   const [name, setName] = useState("");
   const imagesData = useLive("images");
-  // "" = not picked, so it follows the default image.
-  const [image, setImage] = useState("");
   const [cpus, setCpus] = useState("");
   const [memory, setMemory] = useState("");
   const [disk, setDisk] = useState("");
@@ -49,7 +48,6 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
         }
         setOptions(answer);
         setName(answer.next_name);
-        setImage("");
         setCpus(String(answer.cpus_default));
         setMemory(String(answer.memory_gb_default));
         setDisk(String(answer.disk_gb_default));
@@ -70,11 +68,9 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
   const maxDesktopsNumber = Number(maxDesktops);
   const maxDesktopsValid = options !== null && Number.isInteger(maxDesktopsNumber) && maxDesktopsNumber >= 1 && maxDesktopsNumber <= options.max_desktops_max;
   const nameValid = /^[a-z][a-z0-9-]{0,30}$/.test(name);
-  const shownImage = image === "" ? imagesData.default : image;
-  const imageValid = imagesData.images.some((each) => each.name === shownImage);
 
   async function submit() {
-    if (options === null || !nameValid || !diskValid || !maxDesktopsValid || !imageValid || busy) {
+    if (options === null || !nameValid || !diskValid || !maxDesktopsValid || busy) {
       return;
     }
     setBusy(true);
@@ -82,9 +78,9 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
     try {
       await api("/api/vms", {
         method: "POST",
-        body: { name: name, image: shownImage, cpus: Number(cpus), memory_gb: Number(memory), disk_gb: diskNumber, max_desktops: maxDesktopsNumber },
+        body: { name: name, cpus: Number(cpus), memory_gb: Number(memory), disk_gb: diskNumber, max_desktops: maxDesktopsNumber },
       });
-      toast.success(`Creating ${name}. It takes about a minute.`);
+      toast.success(`Creating ${name}. It takes a few minutes.`);
       props.onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -97,7 +93,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>New VM</DialogTitle>
-          <DialogDescription>A desktop VM from an image. Agents clone what they need into it.</DialogDescription>
+          <DialogDescription>A desktop VM. Agents clone what they need into it.</DialogDescription>
         </DialogHeader>
 
         {options === null && error === "" && (
@@ -130,22 +126,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
             )}
 
             <label className="text-muted-foreground">Image</label>
-            <Select value={shownImage} onValueChange={setImage}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="No images" />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {imagesData.images.map((each) => (
-                  <SelectItem key={each.fingerprint} value={each.name}>
-                    {each.name}
-                    <span className="text-muted-foreground">{each.default ? "default" : (each.inventory?.system.os ?? "")}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {!imageValid && (
-              <p className="col-start-2 text-xs text-destructive">No such image. Build one, or pick another, in the VMs page's Images tab.</p>
-            )}
+            <span className="truncate">{imagesData.image}</span>
 
             <label className="text-muted-foreground">CPUs</label>
             <Select value={cpus} onValueChange={setCpus}>
@@ -221,7 +202,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={options === null || !nameValid || !diskValid || !maxDesktopsValid || !imageValid || busy}>
+          <Button onClick={submit} disabled={options === null || !nameValid || !diskValid || !maxDesktopsValid || busy}>
             {busy && <Loader2 className="animate-spin" />}
             Create
           </Button>

@@ -179,7 +179,7 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
       await api(`${base}/folder`, { method: "POST", body: { path: path === "" ? name : `${path}/${name}` } });
       setMaking(false);
     } catch (err) {
-      toast.error(`Could not make ${name}: ${err instanceof Error ? err.message : err}`);
+      toast.error(`Could not create ${name}: ${err instanceof Error ? err.message : err}`);
     }
   }
 
@@ -216,17 +216,17 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b px-3">
-        <Button variant="ghost" size="icon-sm" aria-label="Up" title="Up" disabled={listing === null || listing.parent === null} onClick={() => setPath(listing?.parent ?? "")}>
+        <Button variant="icon" size="icon-sm" aria-label="Up" title="Up" disabled={listing === null || listing.parent === null} onClick={() => setPath(listing?.parent ?? "")}>
           <ArrowUp />
         </Button>
         <div className="flex min-w-0 items-center gap-1 truncate">
-          <button type="button" className="hover:underline" onClick={() => setPath("")}>
+          <button type="button" className="rounded-md px-0.5 hover:bg-accent hover:text-foreground" onClick={() => setPath("")}>
             Artifacts
           </button>
           {parts.map((part, index) => (
             <span key={index} className="flex items-center gap-1">
               <span className="text-muted-foreground">/</span>
-              <button type="button" className="hover:underline" onClick={() => setPath(parts.slice(0, index + 1).join("/"))}>
+              <button type="button" className="rounded-md px-0.5 hover:bg-accent hover:text-foreground" onClick={() => setPath(parts.slice(0, index + 1).join("/"))}>
                 {part}
               </button>
             </span>
@@ -293,19 +293,20 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
             {error !== "" && <div className="px-3 py-2 text-destructive">{error}</div>}
             {listing === null && error === "" && <div className="px-3 py-2 text-muted-foreground">Loading…</div>}
             {listing !== null && listing.entries.length === 0 && (
-              <div className="px-3 py-6 text-center text-muted-foreground">
-                Nothing here yet. Drop files or folders here, or use Upload. The agent keeps its screenshots here too.
-              </div>
+              <div className="px-3 py-6 text-center text-muted-foreground">No files yet.</div>
             )}
             {listing !== null &&
               listing.entries.map((entry) => {
                 const full = path === "" ? entry.name : `${path}/${entry.name}`;
                 const suffix = entry.name.slice(entry.name.lastIndexOf(".")).toLowerCase();
-                let size = `${Math.round(entry.size / 1e6)} MB`;
-                if (entry.size < 1e3) {
-                  size = `${entry.size} B`;
-                } else if (entry.size < 1e6) {
-                  size = `${Math.round(entry.size / 1e3)} KB`;
+                // In the units file managers use, as the VM's Resources tab: 1 KB = 1024 bytes.
+                let size = `${entry.size} B`;
+                if (entry.size >= 1024 ** 3) {
+                  size = `${(entry.size / 1024 ** 3).toFixed(1)} GB`;
+                } else if (entry.size >= 1024 ** 2) {
+                  size = `${(entry.size / 1024 ** 2).toFixed(1)} MB`;
+                } else if (entry.size >= 1024) {
+                  size = `${Math.round(entry.size / 1024)} KB`;
                 }
                 return (
                   <div
@@ -323,13 +324,13 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
                     {entry.kind === "file" && !PICTURES.includes(suffix) && <File className="size-4 shrink-0 text-muted-foreground" />}
                     <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                     {entry.kind === "file" && <span className="w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{size}</span>}
-                    <span className="w-32 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-                      {new Date(entry.modified * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
+                    <span className="w-36 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+                      {new Date(entry.modified * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                     </span>
                     <span onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-xs" aria-label={`Actions for ${entry.name}`}>
+                          <Button variant="icon" size="icon-xs" aria-label={`Actions for ${entry.name}`}>
                             <MoreHorizontal />
                           </Button>
                         </DropdownMenuTrigger>
@@ -366,7 +367,7 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
 
         <ResizablePanel defaultSize="45%" minSize="25%">
           <div className="flex h-full min-h-0 flex-col">
-            {selected === null && <div className="flex h-full items-center justify-center text-muted-foreground">Click a file to see it here.</div>}
+            {selected === null && <div className="flex h-full items-center justify-center text-muted-foreground">No file selected.</div>}
             {selected !== null && (
               <>
                 <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3">
@@ -389,7 +390,7 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
                     <pre className="p-3 font-mono text-xs break-words whitespace-pre-wrap">{text ?? "Loading…"}</pre>
                   )}
                   {!PICTURES.includes(selectedSuffix) && !TEXTS.includes(selectedSuffix) && (
-                    <div className="flex h-full items-center justify-center text-muted-foreground">No preview for this kind of file. Download it to open it.</div>
+                    <div className="flex h-full items-center justify-center text-muted-foreground">No preview.</div>
                   )}
                 </div>
               </>
@@ -407,7 +408,7 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
           }
         }}
       >
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>{making ? "New folder" : `Rename ${renaming?.split("/").pop()}`}</DialogTitle>
           </DialogHeader>
@@ -438,7 +439,7 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
               Cancel
             </Button>
             <Button disabled={newName.trim() === ""} onClick={() => (making ? makeFolder() : rename())}>
-              {making ? "Make" : "Rename"}
+              {making ? "Create" : "Rename"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -448,7 +449,7 @@ export default function AgentArtifacts(props: { agentId: string; stamp: number }
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleting?.split("/").pop()}?</AlertDialogTitle>
-            <AlertDialogDescription>It is deleted for good, and a folder with everything in it. The agent can't look at it anymore.</AlertDialogDescription>
+            <AlertDialogDescription>A folder is deleted with everything in it. This can't be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

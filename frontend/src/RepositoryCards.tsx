@@ -672,7 +672,7 @@ export default function RepositoryCards(props: { state: string; onState: (state:
             button: the name in it is a link (to GitHub, not a pick). */}
             {list === "owner" && owners.length > 0 && (
               <div
-                className="absolute top-full left-0 z-50 mt-1 flex max-h-[60vh] w-64 flex-col gap-1 overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
+                className="absolute top-full left-0 z-50 mt-1 flex max-h-[60vh] w-64 flex-col gap-1 overflow-y-auto rounded-md border bg-popover p-1 shadow-overlay"
                 onMouseDown={(event) => event.preventDefault()}
               >
                 {owners.map((each) => (
@@ -734,7 +734,7 @@ export default function RepositoryCards(props: { state: string; onState: (state:
           a link (to GitHub, not an add). */}
           {list === "repository" && found.length > 0 && (
             <div
-              className="absolute top-full right-10 z-50 mt-1 flex max-h-[60vh] w-80 flex-col gap-1 overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
+              className="absolute top-full right-10 z-50 mt-1 flex max-h-[60vh] w-80 flex-col gap-1 overflow-y-auto rounded-md border bg-popover p-1 shadow-overlay"
               onMouseDown={(event) => event.preventDefault()}
             >
               {found.map((each) => {
@@ -814,8 +814,9 @@ export default function RepositoryCards(props: { state: string; onState: (state:
                   {column.key !== "" && (
                     <button
                       type="button"
-                      className="-ml-1 flex size-5 items-center justify-center rounded-sm hover:text-foreground"
+                      className="-ml-1 flex size-5 items-center justify-center rounded-md hover-line hover:text-foreground"
                       aria-label={`${column.title} settings`}
+                      title="Settings"
                       onClick={() => {
                         setLimitText(setting.max_open_per_repo === null ? "" : String(setting.max_open_per_repo));
                         setModelPick(setting.model);
@@ -832,7 +833,7 @@ export default function RepositoryCards(props: { state: string; onState: (state:
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
-                          className="flex h-6 items-center gap-1 rounded-sm px-1.5 font-normal hover:bg-accent hover:text-foreground data-[state=open]:bg-accent"
+                          className="flex h-6 items-center gap-1 rounded-md px-1.5 font-normal hover:bg-accent hover:text-foreground data-[state=open]:bg-accent"
                         >
                           {SORT_TITLE[sort]}
                           <ChevronDown className="size-3.5" />
@@ -996,12 +997,12 @@ export default function RepositoryCards(props: { state: string; onState: (state:
                             )}
                           </div>
                         </div>
-                        {/* Catalog's trash: its ⋯'s Delete (or Add to Removed), at once. title="": no tooltip (the card's name). */}
+                        {/* Catalog's trash: its ⋯'s Delete (or Add to Removed), at once. Its own title, not the card's name. */}
                         {column.title === "Catalog" && (
                           <button
                             type="button"
-                            title=""
-                            className="flex size-6 shrink-0 items-center justify-center rounded-sm border text-destructive hover:bg-destructive/10"
+                            title={card.merged + card.closed + card.open > 0 ? "Add to Removed" : "Delete"}
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
                             aria-label={`${card.merged + card.closed + card.open > 0 ? "Add to Removed" : "Delete"} ${card.repo.full_name}`}
                             onClick={() => deleteRepo(card.repo.full_name)}
                           >
@@ -1018,7 +1019,7 @@ export default function RepositoryCards(props: { state: string; onState: (state:
                             <button
                               type="button"
                               title=""
-                              className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover-line data-[state=open]:bg-accent"
+                              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover-line data-[state=open]:bg-accent"
                               aria-label={`Settings for ${card.repo.full_name}`}
                               onPointerEnter={() => {
                                 window.clearTimeout(closeTimer.current);

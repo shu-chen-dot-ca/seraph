@@ -164,6 +164,8 @@ def agents(tmp_path, monkeypatch):
     monkeypatch.setattr(work_tools, "AUTOMATION_FILE", tmp_path / "repo_automation.json")
     for name in ["get_pr_status", "get_issue_in_full", "get_contents", "judge"]:
         monkeypatch.setattr(work_tools, name, lambda *args, **kwargs: pytest.fail("Nothing may reach GitHub or Claude here."))
+    # The one-comment-per-round check reads who wrote last right then: here nobody else wrote.
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: {"comments": {"nodes": []}})
     signals = {}
     reviewed = []
     vm = FakeVM()
@@ -370,10 +372,11 @@ def test_grimmory_3112_new_versions_comment_waits_its_round(agents, tools, follo
     assert f"{ours['id']} (pending) already speaks for this round on {PR}" in result["content"][0]["text"]
 
 
-def test_someone_writing_after_our_comment_starts_a_new_round(agents, tools, follow_up):
+def test_someone_writing_after_our_comment_starts_a_new_round(agents, tools, follow_up, monkeypatch):
     ours = agents.inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Renamed it.", job=follow_up, repo="owner/proj", target=PR)
     agents.inbox.drafts[ours["id"]]["created_at"] = "2026-11-12T09:00:00+00:00"
-    tools.threads_other_at[PR] = "2026-11-12T10:00:00+00:00"
+    theirs = {"comments": {"nodes": [{"createdAt": "2026-11-12T10:00:00Z", "author": {"login": "maintainer"}}]}}
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: theirs)
 
     result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, body="Pushed the rename.", project="")))
 
@@ -885,7 +888,7 @@ def test_follow_up_comment_waits_on_the_user(agents, tools, follow_up):
     assert agents.jobs.get(follow_up)["status"] == "waiting_on_user"
 
 
-def test_grimmory_3112_one_comment_per_round(agents, tools, follow_up):
+def test_grimmory_3112_one_comment_per_round(agents, tools, follow_up, monkeypatch):
     # An answer, then the push's comment saying the same: eleven of ours on one PR.
     asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up)))
     first = agents.inbox.list()[0]
@@ -894,9 +897,43 @@ def test_grimmory_3112_one_comment_per_round(agents, tools, follow_up):
     assert f"{first['id']} (pending) already speaks for this round on {PR}" in result["content"][0]["text"]
 
     agents.inbox.drafts[first["id"]]["created_at"] = "2026-11-12T09:00:00+00:00"
-    tools.threads_other_at[PR] = "2026-11-12T10:00:00+00:00"
+    theirs = {"comments": {"nodes": [{"createdAt": "2026-11-12T10:00:00Z", "author": {"login": "maintainer"}}]}}
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: theirs)
     result = asyncio.run(tools.draft_comment(dict(COMMENT_ARGS, job_id=follow_up, body="Done, see the new version.")))
     assert result.get("is_error") is None
+
+
+def test_tabularis_1727_a_review_after_our_comment_starts_a_new_round(agents, tools, follow_up, monkeypatch):
+    # A maintainer's approving review with a request, submitted after ours, and no read_issue since a restart.
+    ours = agents.inbox.create("comment", "agent-1", "Comment on owner/proj#40", "Rebased.", job=follow_up, repo="owner/proj", target=PR)
+    agents.inbox.drafts[ours["id"]]["created_at"] = "2026-12-08T09:00:00+00:00"
+    agents.inbox.decide(ours["id"], "approved")
+    review = {"createdAt": "2026-12-08T08:00:00Z", "submittedAt": "2026-12-10T10:00:00Z", "author": {"login": "maintainer"}}
+    theirs = {"comments": {"nodes": []}, "reviews": {"nodes": [review]}, "reviewThreads": {"nodes": []}}
+    monkeypatch.setattr(work_tools, "get_issue_in_full", lambda owner, name, number: theirs)
+
+    result = asyncio.run(tools.draft_pr(dict(PR_ARGS, job_id=follow_up, pr=PR, body="Reworded the guide.", project="")))
+
+    assert result["content"][0]["text"].startswith("Give project")
+
+
+def test_psalm_bot_command_the_rules_require_goes_on_its_own(agents, tools, follow_up, monkeypatch):
+    # Our push comment speaks for the round, and the repo's AGENTS.md wants a plain command after every push.
+    agents.inbox.create("pr", "agent-1", "fix: the rule", "Done.", job=follow_up, repo="owner/proj", target=PR, update_of=PR)
+    rule = "After every push, comment `bugbot review` on the PR."
+    content = base64.b64encode(f"# Agents\n\n{rule}\n".encode()).decode()
+    monkeypatch.setattr(work_tools, "get_contents", lambda owner, name, path: {"encoding": "base64", "content": content})
+    command = dict(COMMENT_ARGS, job_id=follow_up, body="bugbot review", bot_command_rule=rule, bot_command_rule_file="AGENTS.md")
+
+    result = asyncio.run(tools.draft_comment(command))
+    assert result.get("is_error") is None
+    assert agents.inbox.list()[0]["title"] == f"Bot command on {PR}"
+
+    # Once per version, and only the command itself.
+    result = asyncio.run(tools.draft_comment(command))
+    assert "already sends that command" in result["content"][0]["text"]
+    result = asyncio.run(tools.draft_comment(dict(command, body="Done. bugbot review")))
+    assert "body is only the command" in result["content"][0]["text"]
 
 
 def test_resolve_goes_with_reply_to(tools, follow_up):

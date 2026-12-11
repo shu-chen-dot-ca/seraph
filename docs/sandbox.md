@@ -14,28 +14,10 @@ Agents never run code on your computer. Everything they build, install or run ha
 - **Size.** By default a VM gets 8 CPUs, 8 GB of memory (up to 32 GB) and a 128 GB disk. Seraph won't start a VM if that leaves less than 8 GB of memory free.
 - **Files.** You push and pull files on a VM's Resources tab. Agents copy files between a VM and their artifacts folder.
 
-## Images
+## Image
 
-Each image is one `image.yaml`, built from an official Ubuntu, Fedora or Debian image:
+Every new VM starts from the official Ubuntu 24.04 desktop image, `images:ubuntu/24.04/desktop` from the Incus image server. Incus downloads it once and keeps it. Seraph builds no images.
 
-```yaml
-system: ubuntu-24.04          # Ubuntu 22.04/24.04/26.04, Fedora 43/44, Debian 12/13
-desktop: gnome                # gnome, kde or none (terminal only)
-packages: [git, ripgrep]      # apt on Ubuntu and Debian, dnf on Fedora
-python:
-  packages: [pytest, ruff]
-node:
-  version: 24
-  packages: [pnpm]
-docker:
-  images: [postgres:17, redis:7]
-steps:                        # anything the lists can't say: bash, run as root
-  - name: Bun
-    run: curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash
-```
-
-- **What every image gets.** Seraph's own needs, which are the desktop, Firefox, VNC, the terminal, the user and the demo service, come from [`sandbox/image/base_layer.sh`](../sandbox/image/base_layer.sh).
-- **Fast rebuilds.** A build runs in three stages and takes a snapshot after each, so changing a list rebuilds in minutes.
-- **Inventory.** Every build lists what it contains.
-- **Defaults.** The **Defaults** tab is the list every new image starts from.
-- **Image agent.** Each image has a chat agent that edits its `image.yaml` and tries it out in a throwaway VM.
+- **What Seraph adds.** Right after a new VM starts, [`sandbox/vm_setup.sh`](../sandbox/vm_setup.sh) puts in what Seraph needs: the X11 desktop that logs in by itself, VNC and noVNC, Firefox, the browser terminals, the user and the demo service. It uses Ubuntu's own packages and Mozilla's repository, and takes a few minutes. Then the VM restarts once.
+- **Everything else.** Agents install what a job needs themselves. They have sudo.
+- **Older VMs.** VMs made from images Seraph built before keep working as they are.

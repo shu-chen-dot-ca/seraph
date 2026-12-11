@@ -115,14 +115,14 @@ function FilePane(props: {
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b px-2">
         <span className="mr-1.5 shrink-0 font-medium">{props.title}</span>
-        <Button variant="icon" size="icon-xs" title="Home folder" aria-label="Home folder" disabled={props.off} onClick={() => setPath("")}>
+        <Button variant="icon" size="icon-xs" title="Home" aria-label="Home" disabled={props.off} onClick={() => setPath("")}>
           <Home />
         </Button>
         <Button
           variant="icon"
           size="icon-xs"
-          title="Up one folder"
-          aria-label="Up one folder"
+          title="Up"
+          aria-label="Up"
           disabled={props.off || listing === null || listing.parent === null}
           onClick={() => {
             if (listing !== null && listing.parent !== null) {
@@ -134,7 +134,7 @@ function FilePane(props: {
         </Button>
         <div className="flex min-w-0 flex-1 items-center overflow-hidden px-1 text-muted-foreground">
           {!props.off && listing !== null && (
-            <button type="button" className="shrink-0 rounded-sm px-0.5 hover:bg-accent hover:text-foreground" onClick={() => setPath("/")}>
+            <button type="button" className="shrink-0 rounded-md px-0.5 hover:bg-accent hover:text-foreground" onClick={() => setPath("/")}>
               /
             </button>
           )}
@@ -143,7 +143,7 @@ function FilePane(props: {
               <span key={index} className="flex shrink-0 items-center">
                 <button
                   type="button"
-                  className="rounded-sm px-0.5 hover:bg-accent hover:text-foreground"
+                  className="rounded-md px-0.5 hover:bg-accent hover:text-foreground"
                   onClick={() => setPath("/" + parts.slice(0, index + 1).join("/"))}
                 >
                   {part}
@@ -161,12 +161,12 @@ function FilePane(props: {
         >
           {showHidden ? <EyeOff /> : <Eye />}
         </Button>
-        <Button variant="icon" size="icon-xs" title="Read the folder again" aria-label="Refresh" disabled={props.off} onClick={() => setReload(reload + 1)}>
+        <Button variant="icon" size="icon-xs" title="Refresh" aria-label="Refresh" disabled={props.off} onClick={() => setReload(reload + 1)}>
           <RotateCw />
         </Button>
       </div>
 
-      {props.off && <p className="p-3 text-muted-foreground">Start {props.vmName} to see its files.</p>}
+      {props.off && <p className="p-3 text-muted-foreground">{props.vmName} is off.</p>}
       {!props.off && (
         <div
           className={cn("min-h-0 flex-1 overflow-auto select-none", dropping && "bg-primary/5 ring-2 ring-primary ring-inset")}
@@ -199,7 +199,7 @@ function FilePane(props: {
               <Loader2 className="size-3.5 animate-spin" /> Loading…
             </div>
           )}
-          {listing !== null && entries.length === 0 && <p className="p-3 text-muted-foreground">Nothing in this folder.</p>}
+          {listing !== null && entries.length === 0 && <p className="p-3 text-muted-foreground">Empty folder.</p>}
           {listing !== null &&
             entries.map((entry) => {
               const full = listing.path === "/" ? `/${entry.name}` : `${listing.path}/${entry.name}`;
@@ -229,7 +229,7 @@ function FilePane(props: {
                     }
                   }}
                   className="flex h-7 cursor-default items-center gap-2 px-3 hover:bg-accent/50"
-                  title={folder ? `${entry.name}: double-click to open, drag to the other side to copy` : `${entry.name}: drag to the other side to copy`}
+                  title={entry.name}
                 >
                   {folder ? <Folder className="size-4 shrink-0 text-primary" /> : <File className="size-4 shrink-0 text-muted-foreground" />}
                   <span className="min-w-0 flex-1 truncate">{entry.name}</span>
