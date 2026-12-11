@@ -17,8 +17,10 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   COLLABORATOR, or someone who merged its PRs) and the PR's reviewers (people, not bots) get answers: reply_to is
   refused in a conversation only bots wrote in (unless it resolves it), and in an organization where an earlier one had
   to go below the PR. A follow_up job's thread gets one comment of ours per round: a comment below it, or a new version with a body
-  (its comment), is refused while one of ours is there or waits with nobody else writing since (threads_other_at, from
-  read_issue; grimmory#3112 got eleven). A fix_issue job takes one comment only: the claim on its issue, made
+  (its comment), is refused while one of ours is there or waits with nobody else writing since (a comment, a review or
+  a comment on lines of code, read from GitHub right then; grimmory#3112 got eleven). A command the project's rules
+  require after every push (a review bot's trigger, quoted from its repo file) goes as a comment of its own, once per
+  version, and doesn't count for the round. A fix_issue job takes one comment only: the claim on its issue, made
   on every one once the agent decided the issue still stands and took the job past understand (repowise#5421's claim
   was posted by its repo's Level of automation two seconds after it was drafted, and then the issue turned out fixed),
   so nobody else takes the issue meanwhile ("Claim owner/name#n" in the Inbox). A job that ends (close_issue, job_update
@@ -447,6 +449,12 @@ class WorkTools:
                 "bot's sign line, a bot command or a resolved conversation the rules require; asking a rating bot for a new review "
                 "once the PR is updated for its verdict is such a command). One comment of ours below a thread per round: refused while one is there or "
                 "waits in the Inbox with nobody else writing since, a new version's comment too, so say it all in one. "
+                "A command the project's rules require after every push (a review bot's trigger) is the exception: it goes as "
+                "a comment of its own, never as a line of a longer comment (such a bot reacts only to a comment that is just "
+                "the command), right after the version: body only the command, with bot_command_rule (the rule word for word) "
+                "and bot_command_rule_file (the repo file it is in), checked there. It isn't the round's comment and the round "
+                "doesn't refuse it; one per version. A bot whose comments and project name no way to ask reviews new commits "
+                "by itself: nothing to send then. "
                 "body is the comment as it would be posted. reply_to: on a PR, the id of a comment in one of its conversations "
                 "on lines of code (read_issue's conversations), to answer in that conversation instead of below the PR: only "
                 "one a person wrote in, not only bots (or with resolve), and refused in an organization that doesn't let the app answer "
@@ -471,6 +479,8 @@ class WorkTools:
                         "resolve": {"type": "boolean"},
                         "emoji_rule": {"type": "string", "description": "Only when the project's rules require emoji in comments: that rule, word for word as the repo writes it."},
                         "emoji_rule_file": {"type": "string", "description": "The repo file emoji_rule is in, e.g. 'AGENTS.md' or 'docs/CONTRIBUTING.md'."},
+                        "bot_command_rule": {"type": "string", "description": "Only for a command the project's rules require after every push: that rule, word for word as the repo writes it."},
+                        "bot_command_rule_file": {"type": "string", "description": "The repo file bot_command_rule is in, e.g. 'AGENTS.md'."},
                         "project": {"type": "string", "description": "One line: what the project is, e.g. 'matplotlib: a Python library that draws charts'."},
                         "problem": {"type": "string", "description": "What the issue is about: what goes wrong, for whom, when. Specific, 1 to 2 sentences."},
                         "why": {"type": "string", "description": "Why post this comment now, in 1 to 2 sentences. For a claim, that the user takes it on, and the rule that asks for it if any."},
@@ -1442,6 +1452,43 @@ class WorkTools:
             title = f"Reply in a conversation on {target}"
             if resolve is not None:
                 title = f"Reply and resolve a conversation on {target}"
+        # A command the project's rules require after every push (a review bot's trigger) goes as a comment of its own: such
+        # a bot reacts only to a comment that is just the command (vimeo/psalm's ignored it as the last line of a push
+        # comment, and a maintainer had to post it himself). The agent quotes the rule word for word (bot_command_rule) with
+        # the repo file it is in (bot_command_rule_file), checked there like emoji_rule, and body is only the command as the
+        # rule writes it. It answers nobody, so it is not the round's comment: the round below doesn't refuse it, and it
+        # doesn't count there. One per version of the PR: refused while one waits or went out since our newest version.
+        command = " ".join((args.get("bot_command_rule") or "").split())
+        command_file = (args.get("bot_command_rule_file") or "").strip().removeprefix("./").strip("/")
+        if command and (job["kind"] != "follow_up" or reply_to is not None):
+            text = "bot_command_rule is only for a follow_up job's comment below the PR: leave it out."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        if command and ("\n" in args["body"].strip() or len(args["body"].strip()) > 80 or args["body"].strip() not in command):
+            text = f"With bot_command_rule, body is only the command, on one line, exactly as the rule writes it (\"{command}\")."
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        if command:
+            try:
+                data = await asyncio.to_thread(get_contents, name.split("/")[0], name.split("/")[1], command_file)
+            except (httpx.HTTPError, ValueError) as error:
+                return {"content": [{"type": "text", "text": f"Could not read {command_file or 'bot_command_rule_file'} in {name}: {error}"}], "is_error": True}
+            rules = ""
+            if command_file and isinstance(data, dict) and data.get("encoding") == "base64":
+                rules = " ".join(base64.b64decode(data["content"]).decode("utf-8", errors="replace").split())
+            if command not in rules:
+                text = (
+                    f"{command_file or 'bot_command_rule_file'} in {name} doesn't say \"{command}\". Quote the project's rule "
+                    "word for word, with the file it is in (bot_command_rule_file). A command no rule of the project asks for "
+                    "isn't sent on its own: a bot that names no way to ask reviews new commits by itself."
+                )
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
+            title = f"Bot command on {target}"
+        # inbox.list() is newest first: up to our newest version of the PR.
+        for each in (self.agents.inbox.list() if command else []):
+            if each["kind"] == "pr" and each["status"] in ["pending", "approved"] and (each["update_of"] or "").lower() == target.lower():
+                break
+            if each["kind"] == "comment" and each["status"] in ["pending", "approved"] and each["title"] == title and each["body"].strip() == args["body"].strip():
+                text = f"{each['id']} ({each['status']}) already sends that command for the PR's newest version. Nothing more until a new version."
+                return {"content": [{"type": "text", "text": text}], "is_error": True}
         # One comment of ours below a thread per round: once one is there or waits in the Inbox, with nothing anyone else
         # wrote after it, no other (grimmory#3112: an answer, then the push's comment saying the same). A new version's
         # comment counts.
@@ -1450,7 +1497,7 @@ class WorkTools:
         if job["kind"] == "follow_up" and reply_to is None:
             ours = self.agents.inbox.list()
         for each in ours:
-            if each["status"] not in ["pending", "approved"]:
+            if each["status"] not in ["pending", "approved"] or each["title"].startswith("Bot command on "):
                 continue
             if since is not None and datetime.fromisoformat(each["created_at"]) <= datetime.fromisoformat(since):
                 continue
@@ -2932,6 +2979,8 @@ class WorkTools:
             ours = self.agents.inbox.list()
         for each in ours:
             if since is not None and datetime.fromisoformat(each["created_at"]) <= datetime.fromisoformat(since):
+                continue
+            if each["title"].startswith("Bot command on "):
                 continue
             said = each["kind"] == "comment" and each["status"] in ["pending", "approved"] and each.get("reply_to") is None and (each["target"] or "").lower() == pr.lower()
             pushed = each["kind"] == "pr" and each["status"] == "approved" and (each["update_of"] or "").lower() == pr.lower() and each["body"].strip() != ""
