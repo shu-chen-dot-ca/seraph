@@ -1,6 +1,9 @@
 /*
 The whole app: one page, with no header over it (the Dashboard's own bar shows Live or Offline).
-App makes its own buttons, which the Dashboard shows right of its range (appButtons): Restarting… while the app
+App makes its own buttons, which the Dashboard shows right of its range (appButtons): Sync (the live copy only), which
+asks GitHub for a newer release of the app now, not at the next check 15 minutes on (github_searcher/updates.py): a
+newer one is made ready and installed by itself, and the button says what goes on; with none, a message says the app
+is up to date. Then Restarting… while the app
 restarts on a new release, Update once a newer release is ready (UpdateDialog.tsx), then Connect GitHub while your
 GitHub account's token isn't set, or your GitHub picture and @login once it is: both open Settings on the Account
 section (Account.tsx), where Connect and Disconnect are. Last, this repo on GitHub (a new tab, so the app stays open), found
@@ -18,6 +21,7 @@ hash.
 
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import AgentChat from "@/AgentChat";
 import Dashboard from "@/Dashboard";
@@ -52,6 +56,8 @@ export default function App() {
   // from its Settings card.
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
+  // Sync was clicked and its check hasn't ended yet: updates.checks as it was at the click, else null.
+  const [syncing, setSyncing] = useState<number | null>(null);
   // Changes only on a check or an update, so App re-renders seldom for it.
   const updates = useLive("updates");
   // Your GitHub account, for the header's right. Settings → Account connects and disconnects it.
@@ -134,10 +140,48 @@ export default function App() {
   }
 
 
-  // Restarting… or Update, Connect GitHub or your GitHub account, and this repo on GitHub: the Dashboard shows them right of
-  // its range.
+  async function sync() {
+    setSyncing(updates.checks);
+    try {
+      await api("/api/updates/check", { method: "POST" });
+    } catch (err) {
+      setSyncing(null);
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // Sync's check ended (one more check ended than at the click): say how it went. A newer release needs no message:
+  // Restarting… follows by itself.
+  useEffect(() => {
+    if (syncing === null || updates.checks === syncing) {
+      return;
+    }
+    setSyncing(null);
+    if (updates.error !== "") {
+      toast.error(updates.error);
+    } else if (updates.ready === null) {
+      toast.success(`Up to date: ${updates.running}`);
+    }
+  }, [syncing, updates.checks, updates.error, updates.ready, updates.running]);
+
+  let syncLabel = "Sync";
+  if (updates.checking || syncing !== null) {
+    syncLabel = "Syncing…";
+  }
+  if (updates.preparing !== null) {
+    syncLabel = `Getting ${updates.preparing}…`;
+  }
+
+  // Sync, Restarting… or Update, Connect GitHub or your GitHub account, and this repo on GitHub: the Dashboard shows them
+  // right of its range.
   const appButtons = (
     <>
+      {updates.live && !updates.restarting && updates.ready === null && (
+        <Button size="xs" variant="outline" className="mr-1" onClick={sync} disabled={updates.checking || syncing !== null}>
+          {(updates.checking || syncing !== null) && <Loader2 className="animate-spin" />}
+          {syncLabel}
+        </Button>
+      )}
       {updates.restarting && (
         <span className="mr-2 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" /> Restarting…
