@@ -24,6 +24,7 @@ from github_searcher.jobs import Jobs
 from github_searcher.pr_tracking import PRTracking
 from github_searcher.problem_fixes import ProblemFixes
 from github_searcher.problems import Problems
+from github_searcher.quick_fixes import QuickFixes
 from github_searcher.repo_list import RepoList
 from github_searcher.repo_signals import RepoSignals
 from github_searcher.repo_strategy import RepoStrategies
@@ -43,6 +44,8 @@ issue_facts = IssueFacts()
 repo_signals = RepoSignals()
 # Each repo's strategy: which kinds of issues a PR of ours gets merged for there (repo_strategy.py).
 repo_strategies = RepoStrategies()
+# Who opens a fix PR within minutes of an issue being filed, by repo: their new issues wait (quick_fixes.py).
+quick_fixes = QuickFixes()
 # Explore skips the repos on this old list; nothing adds to it any more.
 tracked = RepoList("tracked.json")
 explore = Explore(repos, tracked, repo_signals)

@@ -64,8 +64,10 @@ Every repo's strategy (github_searcher/repo_strategy.py) decides which of its is
 kinds of issue (critical, high, normal or low bugs, features, docs) whose PRs from outsiders get merged there at least
 80% of the time (in a repo that matters, Target or Prioritized: 70%, or 50% for critical and high bugs), and not bigger
 than the sizes that get merged there; none at all where too few outsiders send PRs (a mirror). keep_strategies() makes
-them, the repos that matter first, and again weekly. A repo with no strategy yet, or whose strategy takes no kind,
-isn't scanned. A repo that matters isn't held to its column's Issues to scan (MATTER_SCAN
+them, the repos that matter first, and again weekly. keep_quick_fixes() reads, once a day, who opens a fix PR within
+minutes of an issue being filed in each repo agents take issues of (github_searcher/quick_fixes.py): such an issue
+waits that long before an agent takes it (backend/issues_api.py). A repo with no strategy yet, or whose strategy takes
+no kind, isn't scanned. A repo that matters isn't held to its column's Issues to scan (MATTER_SCAN
 at least) and also reads every open issue with one of its strategy's issue_labels (its P0/P1, say) opened within
 LABEL_SCAN_DAYS. Issues with one of the strategy's skip_labels, or with a priority label (PRIORITY) that isn't among its
 issue_labels, are skipped before any look; the looks are told the strategy (strategy_text), and an issue read in full
@@ -135,7 +137,8 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from backend.issues_api import AUTOMATION_VERSION, DASHBOARD_AUTOMATION_FILE, HELD, TAGGED
-from backend.shared import agents, explore, github_account, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, problems, repo_signals, repo_strategies, repos
+from backend.shared import agents, explore, github_account, inbox, issue_facts, issue_tags, issues, jobs, pr_tracking, problems, quick_fixes, repo_signals, repo_strategies, repos
+from github_searcher import quick_fixes as quick_fix_reader
 from github_searcher import repo_strategy
 from github_searcher.claude_judge import JudgeError, judge
 from github_searcher.claude_models import MODELS
@@ -185,6 +188,9 @@ PRIORITY = re.compile(r"^(p[0-4]|sev[0-4]|(priority|prio|severity)\b.*)$", re.IG
 STRATEGIES_AT_ONCE = 3
 STRATEGY_CHECK_SECONDS = 5 * 60
 STRATEGY_NEXT_SECONDS = 10
+# How often keep_quick_fixes looks for repos due (quick_fixes.py REFRESH_HOURS), and the pause between two reads.
+QUICK_FIXES_CHECK_SECONDS = 10 * 60
+QUICK_FIXES_NEXT_SECONDS = 5
 TITLES_PER_RUN = 200
 STARTS_PER_RUN = 30
 START_CHARS = 1500
@@ -442,6 +448,34 @@ async def make_strategies() -> bool:
 
     await asyncio.gather(*[one(name) for name in due[:STRATEGIES_AT_ONCE]])
     return len(due) > 0
+
+
+async def keep_quick_fixes() -> None:
+    """Runs as long as the backend: reads who opens a fix PR within minutes of an issue being filed
+    (github_searcher/quick_fixes.py), one repo at a time, each at most once a day: the repos agents take issues of
+    (Take issues on), Target's too, never an archived or removed one. GitHub's quota is low on some days (12-08), so
+    only those, and one after another."""
+    while True:
+        await asyncio.sleep(QUICK_FIXES_CHECK_SECONDS)
+        skipped = [name.lower() for name in repos.archived()] + [name.lower() for name in repos.removed()]
+        settings = {}
+        if AUTOMATION_FILE.is_file():
+            settings = json.loads(AUTOMATION_FILE.read_text())
+        names = [name for name, each in settings.items() if each.get("take_issues")]
+        names += [name for name in repos.target() if name.lower() not in [each.lower() for each in names]]
+        login = github_account.status().get("login") or ""
+        for name in names:
+            if name.lower() in skipped or not quick_fixes.due(name):
+                continue
+            try:
+                record = await asyncio.to_thread(quick_fix_reader.read, name, login)
+            except Exception as error:
+                # The last good one stays (quick_fixes.py fail).
+                print(f"[quick fixes] {name}: {error}")
+                quick_fixes.fail(name, str(error))
+                continue
+            quick_fixes.put(name, record)
+            await asyncio.sleep(QUICK_FIXES_NEXT_SECONDS)
 
 
 def strategy_text(strategy: dict) -> str:
