@@ -88,7 +88,7 @@ newest commit, how many times again with that state unchanged, and the JUDGMENT_
 job ended with the state unchanged, the agent has decided: it did what we can, or found nothing for us to do, and the PR
 waits for others (Waiting approval) until the state changes. Unless Claude's judgment, made after that job ended (it
 reads what the job said and did), still finds something we can do: that goes to the agent again, up to ACTION_REPEATS
-times. So Needs action only has PRs an agent is on, or is about to be given.
+times, but never when the agent ended its newest job on the PR as cancelled (it can't be done). So Needs action only has PRs an agent is on, or is about to be given.
 
 needs_reply() lists the open threads in drafts mode with an agent where someone else wrote after you and after
 answered_at, or (your PR) the checks failed on a newest commit no agent was given yet, or anything else changed on
@@ -522,6 +522,13 @@ class PRTracking:
         given_at = (setting.get("action_key") or "").split("|")[-1]
         again = judgment is not None and judgment["needs"] and judged_at > given_at
         if setting.get("action_repeats", 0) >= ACTION_REPEATS:
+            again = False
+        # Nor when its agent ended its newest job on it as cancelled: what it was given can't be done (a tool of ours
+        # refuses it, or the project has no way to do it), and giving it again made the same job three times in a row
+        # (vimeo/psalm#16419 and #16544). It comes again once something changes on it.
+        ended = [job for job in jobs if job["thread"] == pr["id"] and job["status"] in ["done", "cancelled"]]
+        ended.sort(key=lambda job: job.get("updated_at") or "")
+        if ended and ended[-1]["status"] == "cancelled":
             again = False
         if reasons and setting.get("action_state") == state and not open_jobs and not again:
             reasons = []

@@ -1750,7 +1750,11 @@ class Agents:
             f"from a bot, that the merge doesn't need), or when only the maintainers or the project's gate can move it on "
             f"(a draft its gate keeps until their label or their OK to run the workflows; no tool of yours marks a PR "
             f"ready for review, changes labels or approves checks): job_update {job['id']} with status done and a note on "
-            "why. You own it for the user: you hear about every change there, and a new job comes with the next one."
+            "why. You own it for the user: you hear about every change there, and a new job comes with the next one.\n"
+            f"- Cancelled, when what this job asks can't be done: a tool of yours refuses it, or the project has no way "
+            f"to do it (a bot command its rules and the bot's own comments never name: such a bot reviews new commits by "
+            f"itself): job_update {job['id']} with status cancelled and a note on why. It isn't given to you again until "
+            "something changes on the PR."
         )
         if entry["kind"] == "pr" and not own_pr:
             text += "\nThe PR's code isn't the user's to change: a reply or nothing."
