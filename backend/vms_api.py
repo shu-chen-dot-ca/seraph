@@ -88,7 +88,8 @@ class NoteRequest(BaseModel):
 
 @router.get("/vms/options")
 def vm_options() -> dict:
-    """CPU, memory, disk and max desktops choices for the New VM dialog (sandbox/vms.py), and the first free name."""
+    """The ranges and defaults of CPUs, memory, disk and max desktops for the New VM dialog and a VM's Settings
+    (sandbox/vms.py), and the first free name."""
     return vms.options()
 
 
