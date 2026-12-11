@@ -194,7 +194,6 @@ from github_searcher.agent.work_tools import MOVED_ADVICE, WorkTools
 from github_searcher.claude_models import BIG_REPO_MODEL, BIG_REPO_STARS, MODELS
 from sandbox.agent import long_runs
 from sandbox.agent.tools import ComputerTools
-from sandbox.images import load_inventory
 from sandbox.vms import INCUS_DIR, VMsError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -230,7 +229,7 @@ STEP_DOWN_SECONDS = 15 * 60
 DESKTOP_CHECK_SECONDS = 5
 # How often the app clears agents' leftovers off each running VM's disk (clean_disks): a clone nobody touched for
 # CLEAN_UNTOUCHED_DAYS, of a repo with no open job or PR. With less than CLEAN_LOW_DISK_PERCENT of the disk free, also
-# Docker's unused images (not the ones its image came with), volumes and build cache, and these download caches in each
+# Docker's unused images, volumes and build cache, and these download caches in each
 # home: all fill again by themselves.
 CLEAN_SECONDS = 10 * 60
 CLEAN_UNTOUCHED_DAYS = 2
@@ -243,7 +242,7 @@ CLEAN_CACHES = [
 ]
 # Run as root in a VM (clean_disks): its disk in all and free (kB), each desktop's home ("home", its desktop, the folder),
 # then each git clone at the top of a home ("clone", its desktop, the folder, when its .git last changed in seconds since
-# 1970, its origin URL). Desktop 1's user is the image's own (uid 1000), desktop n's is desktopn.
+# 1970, its origin URL). Desktop 1's user is the VM's own (uid 1000), desktop n's is desktopn.
 CLEAN_LIST_SCRIPT = r"""
 df -Pk /home | awk 'NR == 2 {print "disk", $2, $4}'
 one=$(getent passwd 1000 | cut -d: -f6)
@@ -261,12 +260,11 @@ for home in /home/*; do
     done
 done
 """
-# Run as root in a VM with its disk low (clean_disks), after protected= (the Docker images its image came with, by
-# space). docker rmi without -f leaves an image any container uses, running or stopped.
+# Run as root in a VM with its disk low (clean_disks). docker rmi without -f leaves an image any container uses, running
+# or stopped.
 CLEAN_DOCKER_SCRIPT = r"""
 command -v docker > /dev/null || exit 0
 for image in $(docker image ls --format '{{.Repository}}:{{.Tag}}'); do
-    case " $protected " in *" $image "*) continue ;; esac
     docker rmi "$image" > /dev/null 2>&1
 done
 docker image prune -f > /dev/null 2>&1
@@ -2416,9 +2414,8 @@ class Agents:
         (its .git) for CLEAN_UNTOUCHED_DAYS, and its desktop has no holder and no run. Repos are matched by name, not
         owner, so a clone of a fork stays with its PR. The agents' notes on that desktop naming the repo go with it.
         With less than CLEAN_LOW_DISK_PERCENT of the disk free and no clone to delete, also the download caches
-        (CLEAN_CACHES) in the homes of desktops with no holder and no run, and Docker's images no container uses (but
-        not the ones the VM's image came with), unused volumes and build cache: all come back by themselves, at the
-        cost of a download, so only then."""
+        (CLEAN_CACHES) in the homes of desktops with no holder and no run, and Docker's images no container uses,
+        unused volumes and build cache: all come back by themselves, at the cost of a download, so only then."""
         while True:
             await asyncio.sleep(CLEAN_SECONDS)
             # This computer's disk, where the VMs' disks are (11-26: vm1's filled it and the app's data files came out
@@ -2505,9 +2502,7 @@ class Agents:
                 script = ""
                 for home in homes:
                     script += "rm -rf -- " + " ".join(shlex.quote(f"{home}/{cache}") for cache in CLEAN_CACHES) + "\n"
-                inventory = load_inventory(vm_record.image_fingerprint) or {"packages": []}
-                protected = " ".join(package["name"] for package in inventory["packages"] if package["kind"] == "docker")
-                script += f"protected={shlex.quote(protected)}\n" + CLEAN_DOCKER_SCRIPT + "\n" + CLEAN_TRIM
+                script += CLEAN_DOCKER_SCRIPT + "\n" + CLEAN_TRIM
                 try:
                     await asyncio.to_thread(vm_record.vm.exec_root, script, 30 * 60)
                 except Exception:

@@ -137,7 +137,7 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   screenshots of its VM there, and copies files between it and the VM it holds; never anywhere else on this
   computer, and it can't delete anything there. It shows one of its pictures in chat as ![...](artifact:path).
 - Its name is agent-N; only the user renames it (agents.py, name_by).
-- VMs: the agent sees every VM with what its image has (sandbox/images.py lists each image once) and
+- VMs: the agent sees every VM with the image it was made from and
   its notes, and picks the one that suits its jobs as its target VM (the user can set it too). It can't make VMs.
   It joins its target VM's queue (sandbox/vm_queue.py) and releases the VM when its jobs there are done. While
   only its run goes (a test suite, a build), it keeps its desktop and sleeps (agents.py).
@@ -185,7 +185,6 @@ from sandbox.agent import long_runs
 from sandbox.agent.computer_use import Computer, ComputerError
 from sandbox.agent.tools import HIDE_MIN_LENGTH
 from sandbox.file_transfer import FileTransferError, to_vm
-from sandbox.images import load_inventory
 from sandbox.vms import VMsError
 
 # The job statuses an agent may set. "queued" and "waiting_on_user" are set by the app.
@@ -952,12 +951,6 @@ class WorkTools:
                 {"name": str, "reason": str},
             )(self.choose_vm),
             tool(
-                "image_packages",
-                "Search what a VM's image has installed: apt, pip, npm, cargo, snap, flatpak, VS Code extensions, Docker images "
-                "and Playwright browsers, by name (e.g. 'libpq', 'torch'). vm is a VM's name. Returns up to 200 matches.",
-                {"vm": str, "search": str},
-            )(self.image_packages),
-            tool(
                 "queue_for_vm",
                 "Join your target VM's queue to work in it, on one of its desktops: each has its own screen, mouse, keyboard and "
                 "home folder, and agents on different desktops work at the same time. Either a desktop is yours at once, or you "
@@ -1076,8 +1069,6 @@ class WorkTools:
             return "Looked at the VMs"
         if name == "choose_vm":
             return f"Chose {args.get('name')}: {args.get('reason')}"
-        if name == "image_packages":
-            return f"Searched {args.get('vm')}'s image for `{args.get('search')}`"
         if name == "queue_for_vm" and args.get("desktop"):
             return f"Queuing for desktop {args.get('desktop')} of {self.record['target_vm']}"
         if name == "queue_for_vm":
@@ -4080,20 +4071,7 @@ class WorkTools:
                 "image": vm_record.image or None,
                 "notes": notes or ("none yet" if not vm_record.notes else "none for your jobs' repos or the whole VM"),
                 "other_repos_with_notes": other_repos,
-                "image_has": "not inspected yet",
             }
-            inventory = await asyncio.to_thread(load_inventory, vm_record.image_fingerprint)
-            if inventory is not None:
-                entry["image"] = inventory["image"]["name"]
-                entry["image_has"] = {
-                    "os": inventory["system"]["os"],
-                    "languages": [f"{item['name']} {item['version']}" for item in inventory["languages"]],
-                    "tools": [f"{item['name']} {item['version']}" for item in inventory["tools"]],
-                    "docker_images": [item["name"] for item in inventory["packages"] if item["kind"] == "docker"],
-                    "models": inventory["models"],
-                    "pip_packages": len([item for item in inventory["packages"] if item["kind"] == "pip"]),
-                    "apt_packages": len([item for item in inventory["packages"] if item["kind"] == "apt"]),
-                }
             vms.append(entry)
         if not vms:
             return {"content": [{"type": "text", "text": "There are no VMs. When a job needs one, queue_for_vm: you wait for one and get a message once there is."}]}
@@ -4105,22 +4083,6 @@ class WorkTools:
         except (ValueError, VMsError) as error:
             return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
         return {"content": [{"type": "text", "text": f"{args['name']} is your target VM now; your open jobs moved to it. Use queue_for_vm when ready."}]}
-
-    async def image_packages(self, args: dict) -> dict:
-        try:
-            vm_record = self.agents.vms.get(args["vm"])
-        except VMsError as error:
-            # Every name, so an agent that guessed one can pick a real one.
-            names = ", ".join(vm_record.name for vm_record in self.agents.vms.list()) or "none"
-            return {"content": [{"type": "text", "text": f"{error}. The VMs are: {names}."}], "is_error": True}
-        inventory = await asyncio.to_thread(load_inventory, vm_record.image_fingerprint)
-        if inventory is None:
-            text = f"{vm_record.name}'s image wasn't inspected yet, so its packages aren't listed. Check in the VM itself."
-            return {"content": [{"type": "text", "text": text}], "is_error": True}
-        search = args["search"].strip().lower()
-        matches = [item for item in inventory["packages"] if search in item["name"].lower()]
-        text = json.dumps({"image": inventory["image"]["name"], "found": len(matches), "packages": matches[:200]})
-        return {"content": [{"type": "text", "text": text}]}
 
     async def queue_for_vm(self, args: dict) -> dict:
         # No VM takes agents now (none running, or each suspended or shutting down) and it holds or waits for none: it
