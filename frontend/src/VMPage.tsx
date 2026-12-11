@@ -60,7 +60,6 @@ const STATUS_TEXT: Record<string, string> = {
 export default function VMPage(props: { name: string; desktop: number | null }) {
   const vms = useLive("vms");
   const loaded = useLoaded("vms");
-  const imagesData = useLive("images");
   const agents = useLive("agents");
   const [tab, setTab] = useState("overview");
   // Each desktop's noVNC page by its number (1, 2, 3), once known.
@@ -185,9 +184,8 @@ export default function VMPage(props: { name: string; desktop: number | null }) 
     }
   }
   const error = vm.error;
-  // The image's name now (it may have been renamed since), or the name it was made with.
-  const madeFrom = imagesData.images.find((image) => image.fingerprint === vm.image_fingerprint);
-  const imageName = madeFrom !== undefined ? madeFrom.name : vm.image || "unknown image";
+  // What it was made from: the official system's name, or an image Seraph built for older VMs.
+  const imageName = vm.image || "Unknown system";
 
   async function power(action: "start" | "stop" | "restart") {
     setBusy(action);
