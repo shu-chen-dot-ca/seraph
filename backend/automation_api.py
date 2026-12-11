@@ -98,8 +98,9 @@ Take new issues off (take_new False, on or off): agents take no new issues from 
 worked); the cards wait there until it is on again. Everything else goes on: the jobs already started, follow-ups on
 our PRs, tagging, Explore, the labels and the archiving.
 
-The Repositories page's column switches (take_from, one per column but Removed): off, agents take no new issues of the
-repos in that column, ours too (backend/issues_api.py take_from_catalog); what is going there goes on. PUT
+The Repositories page's column switches (take_from, one per column but Removed): off, agents take new issues of the
+repos in that column only when the switched-on columns leave them idle, after all of theirs (backend/issues_api.py
+take_from_catalog); what is going there goes on. PUT
 /api/automation/take_from sets one.
 
 The same columns' settings (their ⚙ on that page; PUT /api/automation/column sets one):
