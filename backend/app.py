@@ -54,7 +54,7 @@ from backend.shared import agents, crashes, explore, inbox, issue_tags, issues, 
 from github_searcher import claude_judge
 from github_searcher.claude_models import MODELS
 from github_searcher.token_balancer import BALANCER
-from sandbox.vm import IMAGE
+from sandbox.vm import IMAGE_NAME
 from sandbox.vms import VMsError
 from github_searcher.updates import HOME
 
@@ -323,10 +323,11 @@ def topic_data(topic: str):
         return agents.summaries()
     if topic == "vms":
         return [vms.summary(record) for record in vms.list()]
-    # The official image every new VM is made from (sandbox/vm.py). Seraph builds no images any more; the topic stays,
-    # since a live copy checks a new release by waiting for every topic it knows (updates.py TOPICS).
+    # The system every new VM is made from, by name (sandbox/vm.py IMAGE_NAME), for the New VM dialog. Seraph builds no
+    # images any more; the topic stays, since a live copy checks a new release by waiting for every topic it knows
+    # (updates.py TOPICS).
     if topic == "images":
-        return {"image": IMAGE}
+        return {"image": IMAGE_NAME}
     # The live copy's updates (updates_api.py): the version that runs, and a newer one that is ready.
     if topic == "updates":
         return updates.summary()

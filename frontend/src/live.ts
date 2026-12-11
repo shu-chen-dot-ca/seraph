@@ -418,7 +418,7 @@ export type VMPointer = { agent: string; x: number; y: number; width: number; he
 export type VMSummary = {
   name: string;
   incus_name: string;
-  image: string; // the image it was made from: the official one, or one Seraph built for older VMs ("" for the oldest)
+  image: string; // what it was made from: "Ubuntu 24.04 LTS", or the name of an image Seraph built for older VMs ("" for the oldest)
   image_fingerprint: string; // that image's Incus fingerprint
   forked_from: string; // the VM this one is a copy of, or ""
   cpus: number;
@@ -446,7 +446,7 @@ export type VMSummary = {
   suspended: boolean; // Suspend: no agent new to it gets a desktop, the ones on it go on; until Resume
 };
 
-// The official image every new VM is made from (sandbox/vm.py IMAGE), e.g. "images:ubuntu/24.04/desktop".
+// The system every new VM is made from, by name (sandbox/vm.py IMAGE_NAME): "Ubuntu 24.04 LTS".
 export type ImagesData = { image: string };
 
 // ---- One-off responses (fetched with api(), not live) ----

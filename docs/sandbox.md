@@ -14,10 +14,10 @@ Agents never run code on your computer. Everything they build, install or run ha
 - **Size.** By default a VM gets 8 CPUs, 8 GB of memory (up to 32 GB) and a 128 GB disk. Seraph won't start a VM if that leaves less than 8 GB of memory free.
 - **Files.** You push and pull files on a VM's Resources tab. Agents copy files between a VM and their artifacts folder.
 
-## Image
+## System
 
 Every new VM starts from the official Ubuntu 24.04 desktop image, `images:ubuntu/24.04/desktop` from the Incus image server. Incus downloads it once and keeps it. Seraph builds no images.
 
-- **What Seraph adds.** Right after a new VM starts, [`sandbox/vm_setup.sh`](../sandbox/vm_setup.sh) puts in what Seraph needs: the X11 desktop that logs in by itself, VNC and noVNC, Firefox, the browser terminals, the user and the demo service. It uses Ubuntu's own packages and Mozilla's repository, and takes a few minutes. Then the VM restarts once.
+- **What Seraph adds.** Right after a new VM starts, [`sandbox/vm_setup.sh`](../sandbox/vm_setup.sh) puts in the little Seraph needs: the X11 desktop that logs in by itself, VNC and noVNC, xdotool, scrot and git. It uses only Ubuntu's own packages and takes a minute or two. Then the VM restarts once.
 - **Everything else.** Agents install what a job needs themselves. They have sudo.
 - **Older VMs.** VMs made from images Seraph built before keep working as they are.

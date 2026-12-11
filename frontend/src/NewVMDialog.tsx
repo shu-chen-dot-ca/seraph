@@ -1,14 +1,15 @@
 /*
-The New VM dialog: a name, the image it starts from (read-only), CPUs, memory, disk and max desktops, a number. The VM starts
+The New VM dialog: a name, the system it is made from (read-only), CPUs, memory, disk and max desktops, a number. The VM starts
 with one desktop, and agents (or you, with the + above it) add more up to max desktops; it can be changed at any time
 in the VM's Settings. Each desktop has its own screen, mouse, keyboard and home folder, so that many agents can work
 in the VM at the same time; each one also takes some memory (about 1 GB with its browser).
 
 The choices and defaults come from GET /api/vms/options (they live in sandbox/vms.py), including the first free
 name (vm1, vm2, ...). POST /api/vms answers at once with status "creating"; the VM shows up in the list
-right away through the live feed, and becomes "running" after a few minutes (the backend puts what the app needs on top
-of the image first). A new VM is empty: agents clone what they need. The image is the official one every new VM is
-made from (the live feed's images topic, sandbox/vm.py IMAGE).
+right away through the live feed, and becomes "running" after a few minutes (Incus downloads the system the first
+time, and the backend puts the little the app needs on top). A new VM is empty: agents install and clone what they
+need. The system is the official Ubuntu every new VM is made from (the live feed's images topic, sandbox/vm.py
+IMAGE_NAME).
 */
 
 import { Loader2 } from "lucide-react";
@@ -16,7 +17,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, useLive, type VMOptions } from "@/live";
@@ -90,10 +91,9 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>New VM</DialogTitle>
-          <DialogDescription>A desktop VM. Agents clone what they need into it.</DialogDescription>
         </DialogHeader>
 
         {options === null && error === "" && (
@@ -125,7 +125,7 @@ export default function NewVMDialog(props: { open: boolean; onOpenChange: (open:
               <p className="col-start-2 text-xs text-destructive">Lowercase letters, digits and dashes; starts with a letter.</p>
             )}
 
-            <label className="text-muted-foreground">Image</label>
+            <label className="text-muted-foreground">System</label>
             <span className="truncate">{imagesData.image}</span>
 
             <label className="text-muted-foreground">CPUs</label>

@@ -21,8 +21,8 @@ never below how many it has. One can be added up to that or any one removed at a
 desktop nobody needs anymore or taken back in a full VM), as long as one is left. Every start sets them up in the VM (VM.set_up_desktops) and gives each its
 own agents' browser.
 
-"image" is the image it was made from: the official one (sandbox/vm.py IMAGE) for every VM made since 12-10, the
-name of an image Seraph built itself (like dev-vm) for older ones. "image_fingerprint" is that image's Incus
+"image" is what it was made from: the official system's name (sandbox/vm.py IMAGE_NAME, "Ubuntu 24.04 LTS") for every
+VM made since 12-10, the name of an image Seraph built itself (like dev-vm) for older ones. "image_fingerprint" is that image's Incus
 fingerprint. A fork (a copy of a stopped VM, see VMs.fork) has its source's image and "forked_from" names the source.
 
 "on" is the VM's last state as Seraph left it: True once it started (a create, a fork, a start), False once it was shut
@@ -111,7 +111,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 
-from sandbox.vm import FREE_PAGE_REPORTING, IMAGE, MAX_DESKTOPS, PROFILE, VM, VMError
+from sandbox.vm import FREE_PAGE_REPORTING, IMAGE, IMAGE_NAME, MAX_DESKTOPS, PROFILE, VM, VMError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -361,7 +361,7 @@ class VMRecord:
             self.error = None
             self.status = "creating"
             self.save()
-            self.vm.launch(self.image, PROFILE, self.cpus, self.memory_gb, f"{self.disk_gb}GiB")
+            self.vm.launch(IMAGE, PROFILE, self.cpus, self.memory_gb, f"{self.disk_gb}GiB")
             self.image_fingerprint = self.vm.base_image()
             self.vm.wait_agent()
             self.vm.guard_shadow_stack()
@@ -1175,7 +1175,7 @@ class VMs:
                 {
                     "name": name,
                     "incus_name": incus_name,
-                    "image": IMAGE,
+                    "image": IMAGE_NAME,
                     "image_fingerprint": "",
                     "cpus": cpus,
                     "memory_gb": memory_gb,

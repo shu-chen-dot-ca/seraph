@@ -3,9 +3,10 @@
 Every call runs the `incus` command line. Commands inside the VM run as the
 desktop user with the VM's environment (/etc/environment).
 
-A new VM comes from the official Ubuntu desktop image (IMAGE), and set_up_system puts what the app needs on top of it
-once (SETUP_SCRIPT): the X11 desktop that logs in by itself, VNC and noVNC, Firefox, the browser terminals, the demo
-service. VMs made before 12-10 come from images Seraph built itself, which had all that already.
+A new VM comes from the official Ubuntu desktop image (IMAGE), and set_up_system puts the little the app needs on top
+of it once (SETUP_SCRIPT): the X11 desktop that logs in by itself, VNC and noVNC, xdotool, scrot and git. Everything
+else, the agents install themselves. VMs made before 12-10 come from images Seraph built itself, which had more in
+them (Firefox, the browser terminals, the demo service).
 The VM's address comes from the host's DHCP leases, never from what the VM
 itself reports.
 
@@ -47,11 +48,15 @@ TERMINAL_PORT = 7681
 # server, its terminals (ttyd) are the way in.
 NO_DESKTOP_FILE = "/etc/sandbox-no-desktop"
 # Every new VM is made from this official image: Ubuntu 24.04 with GNOME, from the Incus project's image server, which
-# Incus downloads once and keeps. What the app needs on top of it, SETUP_SCRIPT puts in once, right after launch.
+# Incus downloads once and keeps. Nothing of it is kept or built here. The little the app needs on top of it,
+# SETUP_SCRIPT puts in once, right after launch. Not a newer Ubuntu: from 25.10 on its desktop has no X11 session, which
+# the agents' xdotool and scrot and the VNC servers need.
 IMAGE = "images:ubuntu/24.04/desktop"
+# Its name in the app: the New VM dialog, and a VM's record ("image", sandbox/vms.py).
+IMAGE_NAME = "Ubuntu 24.04 LTS"
 SETUP_SCRIPT = Path(__file__).resolve().parent / "vm_setup.sh"
-# SETUP_SCRIPT takes a few minutes; this long and it failed.
-SETUP_SECONDS = 1800
+# SETUP_SCRIPT takes a minute or two; this long and it failed.
+SETUP_SECONDS = 900
 # A VM whose agent doesn't answer this long after it was started hung while booting (wait_agent).
 HUNG_BOOT_SECONDS = 180
 # The longest one `incus stop` may take (stop): the clean shut down's own 60 seconds and some, then the forced one.
@@ -315,10 +320,10 @@ class VM:
             raise VMError(f"Could not launch {self.name}: {result.stderr.strip()}")
 
     def set_up_system(self) -> None:
-        """Put what the app needs on top of the official image (SETUP_SCRIPT), as root, in a VM just launched from it
-        (the VM must answer commands). A few minutes; most of it counts from the next boot."""
+        """Put the little the app needs on top of the official image (SETUP_SCRIPT), as root, in a VM just launched from
+        it (the VM must answer commands). A minute or two; most of it counts from the next boot."""
         self.write_file("/root/vm_setup.sh", SETUP_SCRIPT.read_text(), "0755")
-        settings = f"NOVNC_PORT={NOVNC_PORT} VNC_PORT={VNC_PORT} TERMINAL_PORT={TERMINAL_PORT}"
+        settings = f"NOVNC_PORT={NOVNC_PORT} VNC_PORT={VNC_PORT}"
         result = self.exec_root(f"env {settings} bash /root/vm_setup.sh", timeout=SETUP_SECONDS)
         if result.returncode != 0:
             output = (result.stdout + result.stderr).strip()
