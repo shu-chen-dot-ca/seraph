@@ -483,6 +483,7 @@ export type UpdatesData = {
   preparing: string | null; // the release being made ready now
   checking: boolean;
   checked_at: string | null;
+  checks: number; // how many checks ended since the backend started (Sync in the header waits for its own)
   error: string;
   previous: string | null; // the release before this one (Previous version)
   switched_at: string | null; // when this one went live
@@ -593,6 +594,7 @@ const store = {
       preparing: null,
       checking: false,
       checked_at: null,
+      checks: 0,
       error: "",
       previous: null,
       switched_at: null,

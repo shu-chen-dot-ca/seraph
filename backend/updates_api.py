@@ -3,7 +3,7 @@
 GET /api/health answers once the app has started: deploy/switch.sh waits for it after a switch, then watches it for the
 new release's first minutes. "errors" is how many errors the app reported since it started (github_searcher/crashes.py):
 switch.sh takes the release back when they climb.
-POST /api/updates/check checks GitHub for a newer release now (Check for updates).
+POST /api/updates/check checks GitHub for a newer release now (Sync in the header, Check for updates in Settings).
 POST /api/updates/restart restarts on the release that is ready (Restart in the Update dialog).
 POST /api/updates/previous goes back to the release before this one, with data/ from before the update (Previous version).
 
@@ -11,8 +11,8 @@ Restart and Previous version answer at once. The switch waits first, up to a min
 the middle of a tool call, so none is cut off half-way through a command. An agent's turn that is still going is cut
 off like on any restart, and the agent carries on after it (Agents.stop and start). VMs, and the runs in them, keep going.
 
-keep_updates(), which the app runs in the background, checks every CHECK_SECONDS, and at once when asked (Check for
-updates in Settings, or a release Fix all made: github_searcher/problem_fixes.py). A newer release that is ready (it passed its
+keep_updates(), which the app runs in the background, checks every CHECK_SECONDS, and at once when asked (Sync in the
+header, Check for updates in Settings, or a release Fix all made: github_searcher/problem_fixes.py). A newer release that is ready (it passed its
 check, updates.py) waits for Restart in the Update dialog; with AUTO_INSTALL it is installed by itself, the same way.
 The state reaches the browser through /api/live (topic "updates").
 """
@@ -110,4 +110,5 @@ async def keep_updates() -> None:
                 updates.restarting = True
                 updates.version += 1
                 waiting.append(asyncio.get_running_loop().create_task(switch_when_quiet(updates.ready, "")))
-        await asyncio.sleep(5)
+        # A second: Sync in the header (and Check for updates) starts its check right away.
+        await asyncio.sleep(1)
