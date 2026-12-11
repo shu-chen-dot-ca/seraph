@@ -295,7 +295,8 @@ class Updates:
             # limit), and v0.2.0's first check failed on it.
             with connect(f"ws://127.0.0.1:{port}/api/live", open_timeout=30, max_size=None) as socket:
                 started = time.monotonic()
-                while len(topics) < len(TOPICS) and time.monotonic() - started < CHECK_FEED_SECONDS:
+                # Until every topic came, not a number of messages: a release may send more topics than these.
+                while not all(topic in topics for topic in TOPICS) and time.monotonic() - started < CHECK_FEED_SECONDS:
                     try:
                         message = json.loads(socket.recv(timeout=CHECK_FEED_SECONDS))
                     except TimeoutError:

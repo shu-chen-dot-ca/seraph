@@ -218,7 +218,9 @@ async def live(websocket: WebSocket) -> None:
 # The live feed's topics, by name: what the pages show.
 TOPICS = ["repos", "jobs", "inbox", "prs", "agents", "vms", "images", "updates", "automation", "tokens", "problems", "activity"]
 # Topics older releases had. The live copy checks a new release with its own list of topics (updates.py TOPICS), so in
-# that check these go once too, empty, or a live copy from before the trim would refuse every new release.
+# that check these go once too, empty, or a live copy from before the trim would refuse every new release. They go
+# after the first round of TOPICS: a checker up to v0.2.37 stops reading after as many messages as it has topics, so
+# with these first it never saw jobs and on, and refused every release after v0.2.6.
 OLD_TOPICS = ["issues", "tracked", "explore", "github", "issue_drafts", "your_repos", "notifications", "resource", "projects", "crashes", "repo_stats"]
 # Each topic's message as last made, by topic: (its version, the JSON text). Every browser's feed sends the same text,
 # so a topic is read and encoded once per change however many browsers are open.
@@ -364,9 +366,8 @@ async def feed(websocket: WebSocket) -> None:
     sent = {"repos": None, "jobs": None, "inbox": None, "prs": None, "agents": None, "vms": None, "images": None, "updates": None, "automation": None, "tokens": None, "problems": None, "activity": None}
     # When each big topic last went (time.monotonic()): again only BIG_TOPIC_SECONDS later, with every change since.
     sent_at = {"repos": 0.0, "jobs": 0.0, "inbox": 0.0, "prs": 0.0, "agents": 0.0, "problems": 0.0}
-    if CHECK:
-        for topic in OLD_TOPICS:
-            await websocket.send_json({"topic": topic, "data": None})
+    # The old topics, once, after the first round (above): only in a release's check.
+    old_sent = not CHECK
     while True:
         # Each topic's version now.
         versions = {
@@ -408,6 +409,10 @@ async def feed(websocket: WebSocket) -> None:
         try:
             for message in messages:
                 await asyncio.wait_for(websocket.send_text(message), timeout=SEND_SECONDS)
+            if not old_sent:
+                for topic in OLD_TOPICS:
+                    await websocket.send_json({"topic": topic, "data": None})
+                old_sent = True
         except (TimeoutError, WebSocketDisconnect, WebSocketDisconnected):
             return
         try:
