@@ -66,7 +66,8 @@ The GitHub tools (github_tools.py) only read GitHub; these change what the user 
   waits at a time: draft_pr with pr refuses while another job's waits (in review, in the Inbox, or approved and not sent
   yet) and names whose (openmed#5511 got a version from one agent and a rebase of the same commit from another), and the
   app gives the PR's follow-ups to the agent that holds it (Agents.follow_up). A comment or edit of the same job goes out
-  only after its version is on GitHub (github_account.py).
+  only after its version is on GitHub (github_account.py), so draft_edit's with_version (the text goes with a new version
+  of this job) refuses until that version is drafted: one drafted before went out at once.
   Every PR draft has a checklist (each point that was asked: the issue's requirements, or the reviewers' points for a
   new version, done or not and how it was shown) and also_tested (the cases of the same kind beyond the asked example
   that the agent ran), so the user sees the gaps before approving, and maintainers don't find them one round at a time.
@@ -498,7 +499,9 @@ class WorkTools:
                 "whole new title, body the whole new description, as they would be on GitHub (leave one out to keep it as it "
                 "is). The app reads the text as it is now and shows the user the change. Nothing is changed yet: the user "
                 "decides, approving changes it on GitHub as them, and you get a message with their decision. project, problem "
-                "and why are only for the user. " + PLAIN,
+                "and why are only for the user. with_version (a follow_up job's): true when the new text goes with a new "
+                "version you make in this job: draft that version first (refused before); the text goes out right after it. "
+                "false when no new version comes with it. " + PLAIN,
                 {
                     "type": "object",
                     "properties": {
@@ -506,6 +509,7 @@ class WorkTools:
                         "target": {"type": "string"},
                         "title": {"type": "string"},
                         "body": {"type": "string"},
+                        "with_version": {"type": "boolean", "description": "A follow_up job's: true when the new text goes with a new version of the PR made in this job."},
                         "project": {"type": "string", "description": "One line: what the project is, e.g. 'matplotlib: a Python library that draws charts'."},
                         "problem": {"type": "string", "description": "What was asked for, or what the text gets wrong now, in 1 to 2 sentences."},
                         "why": {"type": "string", "description": "Why this change to the text, in 1 to 2 sentences."},
@@ -1569,6 +1573,26 @@ class WorkTools:
         repo = target.split("#")[0]
         if "#" not in target or repo.count("/") != 1 or not target.split("#")[-1].isdigit():
             return {"content": [{"type": "text", "text": "target must be owner/name#number: the user's own PR or issue."}], "is_error": True}
+        # A new title and description for a new version this job makes go out only after that version is on GitHub
+        # (github_account.py holds a job's edit while its newest version waits). That needs the version drafted first: one
+        # drafted before it went out at once, and vimeo/psalm#16619's description named a rule its code only got with the
+        # push after. with_version says which it is.
+        if job["kind"] == "follow_up" and args.get("with_version") is None:
+            text = (
+                "Give with_version: true when the new text goes with a new version of the PR you make in this job, false "
+                "when no new version comes with it."
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        newest = None
+        for each in (self.agents.inbox.list() if args.get("with_version") is True else []):
+            if newest is None and each["job"] == job["id"] and each["kind"] == "pr" and each["update_of"] is not None:
+                newest = each
+        if args.get("with_version") is True and (newest is None or newest["status"] not in ["pending", "approved"]):
+            text = (
+                f"Draft the new version first (draft_pr with pr {target}), then this: the new title and description go out "
+                "right after that version is on GitHub, never before it."
+            )
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
         overview = {
             "project": (args.get("project") or "").strip(),
             "problem": (args.get("problem") or "").strip(),

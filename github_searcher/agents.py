@@ -1740,7 +1740,9 @@ class Agents:
         if own:
             text += (
                 f"\n- A new title or description, when someone asks for one on the user's own {what}, or its text no longer "
-                f"matches what it does: draft_edit with target {thread}. Approve changes them on GitHub as the user."
+                f"matches what it does: draft_edit with target {thread}. Approve changes them on GitHub as the user. Text "
+                "for a new version you make in this job comes after it: draft the version first, then draft_edit with "
+                "with_version true, and it goes out right after the push."
             )
         text += (
             f"\n- Nothing, when nothing needs an answer (a thank-you, a bot's note with no findings, checks that passed, a "
