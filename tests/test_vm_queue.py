@@ -52,6 +52,8 @@ def vms(tmp_path, monkeypatch):
     """The VMs, with vm1 only, saved in a temporary folder."""
     monkeypatch.setattr(vms_module, "VMS_DIR", tmp_path / "vms")
     monkeypatch.setattr(vms_module, "GLOBAL_ENV_PATH", tmp_path / "global_env.json")
+    # Where the VMs' disks are: a computer without Incus (CI) has no /var/lib/incus to measure.
+    monkeypatch.setattr(vms_module, "INCUS_DIR", str(tmp_path))
     monkeypatch.setattr(VMRecord, "global_env", {})
     all_vms = VMs.__new__(VMs)
     all_vms.records = {}
@@ -652,7 +654,11 @@ def test_renamed_vm_keeps_its_incus_name_and_its_forks_follow(vms, tmp_path):
 def test_new_vm_dialog_offers_the_lowest_free_name(vms):
     vms.records["vm3"] = VMRecord({**copy.deepcopy(VM1), "name": "vm3", "incus_name": "sandbox-vm3"}, vms.changed)
 
-    assert vms.options()["next_name"] == "vm2"
+    options = vms.options()
+    assert options["next_name"] == "vm2"
+    # What fits right now is never over the ranges' own ends.
+    assert 0 <= options["memory_gb_max_now"] <= options["memory_gb_max"]
+    assert 0 <= options["disk_gb_max_now"] <= options["disk_gb_max"]
 
 
 @pytest.mark.parametrize(
