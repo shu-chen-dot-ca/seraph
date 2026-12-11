@@ -48,8 +48,7 @@ It runs on its own data (`~/seraph/data`) and VMs, with the same tokens as the s
 
 ## First steps
 
-1. **Virtual machines → Images → New image → Save and build**, then **Make default**.
-2. **Virtual machines → New VM.**
-3. **Settings → Automation**, then the Explore and Repositories cards.
+1. **Virtual machines → New VM.** The first one waits for Incus to download the official Ubuntu image.
+2. **Settings → Automation**, then the Explore and Repositories cards.
 
 Tokens change in Settings: **Account** for your account's token, **Secrets** for the rest. Both write to AWS.
