@@ -457,9 +457,11 @@ export type VMOptions = {
   cpus_default: number;
   memory_gb_min: number;
   memory_gb_max: number; // this computer's own memory
+  memory_gb_max_now: number; // the most a new VM may get right now: what is free, less what must stay free
   memory_gb_default: number;
   disk_gb_min: number;
   disk_gb_max: number;
+  disk_gb_max_now: number; // the most a new VM may get right now: what is free, less what must stay free
   disk_gb_default: number;
   max_desktops_default: number; // the most desktops (agents at the same time) a new VM may have
   max_desktops_max: number; // the highest max desktops can be set to

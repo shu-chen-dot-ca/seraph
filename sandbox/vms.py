@@ -1056,20 +1056,31 @@ class VMs:
             time.sleep(1)
 
     def options(self) -> dict:
-        """What the create dialog may offer, and what it starts with."""
+        """What the create dialog may offer, and what it starts with. memory_gb_max_now and disk_gb_max_now are the most
+        a new VM may get right now, by the rules create holds it to: the memory that is free, less what the VMs being
+        created will take and MIN_FREE_RAM_GB; the disk that is free, less MIN_FREE_DISK_PERCENT of this computer's
+        disk. Never over the ranges' own ends, and under their minimum when no new VM fits now."""
         number = 1
+        free_gb = int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]) / 1024 / 1024
         with self.lock:
             while f"vm{number}" in self.records:
                 number += 1
+            for other in self.records.values():
+                if other.status == "creating":
+                    free_gb -= other.memory_gb
+        disk = shutil.disk_usage(INCUS_DIR)
+        disk_free_gb = (disk.free - disk.total * MIN_FREE_DISK_PERCENT / 100) / 1024 ** 3
         return {
             "cpus_min": CPUS_MIN,
             "cpus_max": CPUS_MAX,
             "cpus_default": CPUS_DEFAULT,
             "memory_gb_min": MEMORY_GB_MIN,
             "memory_gb_max": MEMORY_GB_MAX,
+            "memory_gb_max_now": max(0, min(MEMORY_GB_MAX, int(free_gb - MIN_FREE_RAM_GB))),
             "memory_gb_default": MEMORY_GB_DEFAULT,
             "disk_gb_min": DISK_GB_MIN,
             "disk_gb_max": DISK_GB_MAX,
+            "disk_gb_max_now": max(0, min(DISK_GB_MAX, int(disk_free_gb))),
             "disk_gb_default": DISK_GB_DEFAULT,
             "max_desktops_default": MAX_DESKTOPS_DEFAULT,
             "max_desktops_max": MAX_DESKTOPS,
