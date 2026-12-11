@@ -55,8 +55,9 @@ by you, with its branch in your fork, and that branch must still be at the commi
 (base_sha), else it refuses (the agent redrafts on the newest commit). The commits are built as for a new PR
 (pictures, the reviewed diff, the agent's own commits replayed, one more commit when needed) but on top of that
 commit, in your fork; then the PR's branch moves to the last one (a fast-forward, never forced), and the
-draft's body is posted on the PR as your comment (when it has one). If GitHub refuses only the comment (a
-locked conversation, say), the push stays sent and "comment_error" says why.
+draft's body is posted on the PR as your comment (when it has one). Made again here, its commits have other shas
+than in the VM: a sha of one the comment names becomes the pushed one, and so it does in a later comment of the same
+job. If GitHub refuses only the comment (a locked conversation, say), the push stays sent and "comment_error" says why.
 
 A rebase (update_of with rebase_of) replaces the PR's commits instead: the branch must still be at rebase_of, the
 PR's newest commit when the agent drafted it, so nothing it didn't see is lost. The commits are built the same way,
@@ -70,7 +71,8 @@ What was sent is kept on the draft as "sent" (Inbox.mark_sent):
               "commit", "as": "<your login>", "at"}
     update:  the same with "update": True ("url" is the PR's, "base_sha" the commit it went on top of),
              "rebase_of": the PR's commit it replaced (a rebase) | None,
-             "comment_url": the comment posted with it | None, "comment_error": None | why it wasn't posted
+             "comment_url": the comment posted with it | None, "comment_error": None | why it wasn't posted,
+             "shas": {"sha in the VM": "sha pushed", ...}
     comment: {"kind": "comment", "url", "id", "repo", "number", "as", "at", "deleted_at" once deleted from the GitHub tab,
               "resolved": bool (its conversation was resolved), "resolve_error": None | why it wasn't}
     edit:    {"kind": "edit", "url", "repo", "number", "title", "as", "at"}
@@ -826,9 +828,11 @@ class GithubAccount:
         tree = self.tree(client, fork, base_tree, draft["diff"])
         you = {"name": account["name"], "email": f"{account['id']}+{account['login']}@users.noreply.github.com"}
 
-        # The agent's commits as it made them, each on the last, starting at the PR's newest commit.
+        # The agent's commits as it made them, each on the last, starting at the PR's newest commit. shas: each one's sha in
+        # the VM and the sha it has on GitHub now, which is another one (made again here, as you).
         commit = base_sha
         commit_tree = base_tree
+        shas = {}
         try:
             for index, each in enumerate(draft["commits"]):
                 self.step = f"replaying commit {index + 1} of {len(draft['commits'])} ({each['sha'][:10]})"
@@ -852,10 +856,12 @@ class GithubAccount:
                 response.raise_for_status()
                 commit = response.json()["sha"]
                 commit_tree = each_tree
+                shas[each["sha"]] = commit
         except SendError:
             # They don't replay (a binary file in one, say): one commit then.
             commit = base_sha
             commit_tree = base_tree
+            shas = {}
         # What the commits don't have (changes never committed, or no commits kept): one more commit.
         if commit_tree != tree:
             self.step = "making the commit"
@@ -870,6 +876,15 @@ class GithubAccount:
             response = client.post(f"/repos/{fork}/git/commits", json={"message": message, "tree": tree, "parents": [commit], "author": you})
             response.raise_for_status()
             commit = response.json()["sha"]
+        # The agent's commits that didn't replay are all in that one.
+        if not shas:
+            shas = {each["sha"]: commit for each in draft["commits"]}
+        # The comment names commits by their sha in the VM, which never reaches GitHub (vimeo/psalm#16619's "Done in
+        # 84353dee18" went out as e7220f2fb8): each one, whole or shortened, becomes the sha that was pushed, as long.
+        words = set(re.findall(r"\b[0-9a-f]{7,40}\b", body))
+        pairs = [(word, new) for word in words for old, new in shas.items() if old.startswith(word)]
+        for word, new in pairs:
+            body = re.sub(rf"\b{word}\b", new[:len(word)], body)
 
         # A fast-forward only: if the branch moved in the meantime, GitHub refuses and nothing is lost.
         if not rebase_of:
@@ -914,6 +929,7 @@ class GithubAccount:
             "base_branch": pull["base"]["ref"],
             "base_sha": base_sha,
             "commit": commit,
+            "shas": shas,
             "comment_url": comment_url,
             "comment_error": comment_error,
             "as": account["login"],
@@ -925,6 +941,16 @@ class GithubAccount:
         if repo == "" or not number.isdigit():
             raise SendError("This comment has no issue or PR to go on.")
         body = self.pictures(client, account, repo, draft)
+        # A comment of a job that pushed a new version names its commits by their sha in the VM too: the pushed ones
+        # instead (send_update).
+        shas = {}
+        for other in self.inbox.list():
+            if draft["job"] is not None and other["job"] == draft["job"] and other["kind"] == "pr" and other["sent"] is not None:
+                shas.update(other["sent"].get("shas") or {})
+        words = set(re.findall(r"\b[0-9a-f]{7,40}\b", body))
+        pairs = [(word, new) for word in words for old, new in shas.items() if old.startswith(word)]
+        for word, new in pairs:
+            body = re.sub(rf"\b{word}\b", new[:len(word)], body)
         self.step = "posting the comment"
         if draft["reply_to"] is not None:
             response = client.post(f"/repos/{repo}/pulls/{number}/comments/{draft['reply_to']}/replies", json={"body": body})
