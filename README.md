@@ -14,9 +14,24 @@
 
 **Example pull requests**
 
-| [openclaw](https://github.com/openclaw/openclaw) | [Kestra](https://github.com/kestra-io/kestra) | [RustPython](https://github.com/RustPython/RustPython) | [apple/pkl](https://github.com/apple/pkl) | [Psalm](https://github.com/vimeo/psalm) | [NVIDIA-NeMo/Automodel](https://github.com/NVIDIA-NeMo/Automodel) |
-|:-:|:-:|:-:|:-:|:-:|:-:|
-| [#205130](https://github.com/openclaw/openclaw/pull/205130)<br>[#204900](https://github.com/openclaw/openclaw/pull/204900)<br>[#204881](https://github.com/openclaw/openclaw/pull/204881)<br>[#204918](https://github.com/openclaw/openclaw/pull/204918) | [#22703](https://github.com/kestra-io/kestra/pull/22703)<br>[#22558](https://github.com/kestra-io/kestra/pull/22558)<br>[#22428](https://github.com/kestra-io/kestra/pull/22428)<br>[#23242](https://github.com/kestra-io/kestra/pull/23242) | [#10041](https://github.com/RustPython/RustPython/pull/10041)<br>[#10040](https://github.com/RustPython/RustPython/pull/10040) | [#2017](https://github.com/apple/pkl/pull/2017)<br>[#2016](https://github.com/apple/pkl/pull/2016) | [#16545](https://github.com/vimeo/psalm/pull/16545)<br>[#15046](https://github.com/vimeo/psalm/pull/15046)<br>[#15023](https://github.com/vimeo/psalm/pull/15023)<br>[45 more](https://github.com/vimeo/psalm/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [#4934](https://github.com/NVIDIA-NeMo/Automodel/pull/4934)<br>[#4677](https://github.com/NVIDIA-NeMo/Automodel/pull/4677) |
+<table>
+<tr>
+<th width="16.6%"><a href="https://github.com/openclaw/openclaw">openclaw</a></th>
+<th width="16.6%"><a href="https://github.com/kestra-io/kestra">Kestra</a></th>
+<th width="16.6%"><a href="https://github.com/RustPython/RustPython">RustPython</a></th>
+<th width="16.6%"><a href="https://github.com/apple/pkl">apple/pkl</a></th>
+<th width="16.6%"><a href="https://github.com/vimeo/psalm">Psalm</a></th>
+<th width="16.6%"><a href="https://github.com/NVIDIA-NeMo/Automodel">NVIDIA-NeMo/<br>Automodel</a></th>
+</tr>
+<tr>
+<td align="center"><a href="https://github.com/openclaw/openclaw/pull/205130">#205130</a><br><a href="https://github.com/openclaw/openclaw/pull/204881">#204881</a><br><a href="https://github.com/openclaw/openclaw/pull/204918">#204918</a></td>
+<td align="center"><a href="https://github.com/kestra-io/kestra/pull/22703">#22703</a><br><a href="https://github.com/kestra-io/kestra/pull/22428">#22428</a><br><a href="https://github.com/kestra-io/kestra/pull/23242">#23242</a></td>
+<td align="center"><a href="https://github.com/RustPython/RustPython/pull/10041">#10041</a><br><a href="https://github.com/RustPython/RustPython/pull/10040">#10040</a></td>
+<td align="center"><a href="https://github.com/apple/pkl/pull/2017">#2017</a><br><a href="https://github.com/apple/pkl/pull/2016">#2016</a></td>
+<td align="center"><a href="https://github.com/vimeo/psalm/pull/16545">#16545</a><br><a href="https://github.com/vimeo/psalm/pull/15046">#15046</a><br><a href="https://github.com/vimeo/psalm/pull/15023">#15023</a></td>
+<td align="center"><a href="https://github.com/NVIDIA-NeMo/Automodel/pull/4934">#4934</a><br><a href="https://github.com/NVIDIA-NeMo/Automodel/pull/4677">#4677</a></td>
+</tr>
+</table>
 
 ![Merged pull requests, from the first on October 29 to 239 on December 12](docs/merged-over-time.png)
 
@@ -24,7 +39,7 @@
 
 Seraph picks an issue, hands it to an agent with its own Linux desktop, and stays with the pull request until it is merged.
 
-![From issue to merged pull request](docs/issue-to-merged.png)
+![The states of a pull request](docs/pull-request-states.png)
 
 The project's code runs only inside the virtual machine. The tokens never leave Seraph.
 
