@@ -39,7 +39,7 @@
 
 Seraph picks an issue, hands it to an agent with its own Linux desktop, and stays with the pull request until it is merged.
 
-![The states of a pull request](docs/pull-request-states.png)
+![From issue to merged pull request](docs/issue-to-merged.png)
 
 The project's code runs only inside the virtual machine. The tokens never leave Seraph.
 
