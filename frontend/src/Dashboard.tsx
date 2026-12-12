@@ -16,8 +16,8 @@ Under the top:
   Tokens and cost, less is good). The previous one on hover.
 - Pull requests: opened, merged and closed per period, as three lines in GitHub's colors; Open, the pull requests still
   open at the end of each period (now for the last one), in blue, all on a log scale (0, 1, 3, 10, 30, ...: a count's
-  height is log(1 + count), so 0 sits at the bottom); and Merge rate: the 7-day average at the end of each period
-  (merged of merged and closed in the 7 days before), dotted gray, on its own 0-100% axis on the right. Open PR limit in
+  height is log(1 + count), so 0 sits at the bottom); and Merge rate: the overall one at the end of each period
+  (merged of all merged and closed by then, whatever the range), dotted gray, on its own 0-100% axis on the right. Open PR limit in
   its header is Automation's Open pull requests limit (PUT /api/automation on Enter or leaving the box; empty:
   no limit). The box takes only 1 to 999: a keystroke or paste that would make it anything else is ignored. Set, it is
   a dashed blue line at that count, and the axis goes up to it. Back to front: Open PR limit, Merge rate, Open, Closed,
@@ -289,23 +289,23 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
       closedBefore += 1;
     }
   }
-  // Merge rate, 7-day average: at the end of each period (now for the last one).
+  // Merge rate, of all of them so far: at the end of each period (now for the last one).
   for (const period of periods) {
     const until = Math.min(period.start + range.period, now);
-    let mergedWeek = 0;
-    let closedWeek = 0;
+    let mergedSoFar = 0;
+    let closedSoFar = 0;
     for (const pr of mine) {
       const closedAt = pr.closed_at === null ? null : new Date(pr.closed_at).getTime();
-      if (pr.state === "open" || closedAt === null || closedAt <= until - 7 * DAY || closedAt > until) {
+      if (pr.state === "open" || closedAt === null || closedAt > until) {
         continue;
       }
       if (pr.state === "merged") {
-        mergedWeek += 1;
+        mergedSoFar += 1;
       } else {
-        closedWeek += 1;
+        closedSoFar += 1;
       }
     }
-    period.rate = mergedWeek + closedWeek > 0 ? (mergedWeek / (mergedWeek + closedWeek)) * 100 : null;
+    period.rate = mergedSoFar + closedSoFar > 0 ? (mergedSoFar / (mergedSoFar + closedSoFar)) * 100 : null;
   }
 
   // Tokens Claude runs used and what they cost, per model and stretch of time (at: its start): each stretch
