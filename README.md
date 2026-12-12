@@ -16,12 +16,12 @@
 
 <table>
 <tr>
-<th width="16.6%"><a href="https://github.com/openclaw/openclaw">openclaw</a></th>
-<th width="16.6%"><a href="https://github.com/kestra-io/kestra">Kestra</a></th>
-<th width="16.6%"><a href="https://github.com/RustPython/RustPython">RustPython</a></th>
-<th width="16.6%"><a href="https://github.com/apple/pkl">apple/pkl</a></th>
-<th width="16.6%"><a href="https://github.com/vimeo/psalm">Psalm</a></th>
-<th width="16.6%"><a href="https://github.com/NVIDIA-NeMo/Automodel">NVIDIA-NeMo/<br>Automodel</a></th>
+<th width="140"><a href="https://github.com/openclaw/openclaw">openclaw</a></th>
+<th width="140"><a href="https://github.com/kestra-io/kestra">Kestra</a></th>
+<th width="140"><a href="https://github.com/RustPython/RustPython">RustPython</a></th>
+<th width="140"><a href="https://github.com/apple/pkl">apple/pkl</a></th>
+<th width="140"><a href="https://github.com/vimeo/psalm">Psalm</a></th>
+<th width="140"><a href="https://github.com/NVIDIA-NeMo/Automodel">NVIDIA-NeMo/<br>Automodel</a></th>
 </tr>
 <tr>
 <td align="center"><a href="https://github.com/openclaw/openclaw/pull/205130">#205130</a><br><a href="https://github.com/openclaw/openclaw/pull/204881">#204881</a><br><a href="https://github.com/openclaw/openclaw/pull/204918">#204918</a></td>
