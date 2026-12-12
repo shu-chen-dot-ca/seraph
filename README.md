@@ -12,20 +12,19 @@
 
 84% merge rate · 1.6 days to merge (median) · **[all of them are listed below](#merged-pull-requests)**
 
-| [openclaw](https://github.com/openclaw/openclaw/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [Alibaba AgentScope](https://github.com/agentscope-ai/agentscope/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [Kestra](https://github.com/kestra-io/kestra/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [RustPython](https://github.com/RustPython/RustPython/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [Odin](https://github.com/odin-lang/Odin/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [Apple Pkl](https://github.com/apple/pkl/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [NVIDIA Automodel](https://github.com/NVIDIA-NeMo/Automodel/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) |
-|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| 396,049 🌟 | 37,482 🌟 | 30,492 🌟 | 22,543 🌟 | 12,511 🌟 | 11,599 🌟 | 1,155 🌟 |
-| [#205130](https://github.com/openclaw/openclaw/pull/205130)<br>[#204900](https://github.com/openclaw/openclaw/pull/204900)<br>[#204881](https://github.com/openclaw/openclaw/pull/204881) | [#4102](https://github.com/agentscope-ai/agentscope/pull/4102) | [#22703](https://github.com/kestra-io/kestra/pull/22703)<br>[#22558](https://github.com/kestra-io/kestra/pull/22558)<br>[#22428](https://github.com/kestra-io/kestra/pull/22428) | [#10041](https://github.com/RustPython/RustPython/pull/10041)<br>[#10040](https://github.com/RustPython/RustPython/pull/10040) | [#8629](https://github.com/odin-lang/Odin/pull/8629) | [#2017](https://github.com/apple/pkl/pull/2017)<br>[#2016](https://github.com/apple/pkl/pull/2016) | [#4934](https://github.com/NVIDIA-NeMo/Automodel/pull/4934)<br>[#4677](https://github.com/NVIDIA-NeMo/Automodel/pull/4677) |
+| [openclaw](https://github.com/openclaw/openclaw) | [Kestra](https://github.com/kestra-io/kestra) | [RustPython](https://github.com/RustPython/RustPython) | [Apple Pkl](https://github.com/apple/pkl) | [Psalm](https://github.com/vimeo/psalm) | [NVIDIA Automodel](https://github.com/NVIDIA-NeMo/Automodel) |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| [#205130](https://github.com/openclaw/openclaw/pull/205130)<br>[#204900](https://github.com/openclaw/openclaw/pull/204900)<br>[#204881](https://github.com/openclaw/openclaw/pull/204881)<br>[#204918](https://github.com/openclaw/openclaw/pull/204918) (co-author) | [#22703](https://github.com/kestra-io/kestra/pull/22703)<br>[#22558](https://github.com/kestra-io/kestra/pull/22558)<br>[#22428](https://github.com/kestra-io/kestra/pull/22428)<br>[#23242](https://github.com/kestra-io/kestra/pull/23242) (co-author) | [#10041](https://github.com/RustPython/RustPython/pull/10041)<br>[#10040](https://github.com/RustPython/RustPython/pull/10040) | [#2017](https://github.com/apple/pkl/pull/2017)<br>[#2016](https://github.com/apple/pkl/pull/2016) | [#16545](https://github.com/vimeo/psalm/pull/16545)<br>[#15118](https://github.com/vimeo/psalm/pull/15118)<br>[#15046](https://github.com/vimeo/psalm/pull/15046)<br>[#15023](https://github.com/vimeo/psalm/pull/15023)<br>[44 more](https://github.com/vimeo/psalm/pulls?q=is%3Apr+is%3Amerged+author%3Ashu-chen-dot-ca) | [#4934](https://github.com/NVIDIA-NeMo/Automodel/pull/4934)<br>[#4677](https://github.com/NVIDIA-NeMo/Automodel/pull/4677) |
 
 ![Merged pull requests, from the first on October 29 to 239 on December 12](docs/merged-over-time.png)
 
 ## How it works
 
-Seraph finds open-source projects that merge pull requests from outsiders and picks issues their maintainers are likely to accept. Each issue goes to a coding agent with its own Linux desktop in a virtual machine. The agent reproduces the problem, fixes it, runs the project's own tests and drafts the pull request. A second agent reviews the change before it is sent. When maintainers answer, the same agent replies and pushes changes until the pull request is merged.
+Seraph picks an issue, hands it to an agent with its own Linux desktop, and stays with the pull request until it is merged.
 
 ![From issue to merged pull request](docs/issue-to-merged.png)
 
-The project's code only ever runs inside the virtual machine. The GitHub and model tokens stay with Seraph on the host, and the pull request is rebuilt there from the reviewed diff, never pushed from the VM.
+The project's code runs only inside the virtual machine. The tokens never leave Seraph.
 
 ## The app
 
@@ -39,7 +38,18 @@ Repositories lists every project Seraph works on or watches. A project earns its
 
 ## Built with
 
-Python 3.14, FastAPI, React 19, TypeScript, Vite, Tailwind CSS, Incus, TigerVNC, noVNC and the Claude Agent SDK. Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
+![Python 3.14](https://img.shields.io/badge/Python_3.14-2b303c?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-2b303c?logo=fastapi&logoColor=white)
+![React 19](https://img.shields.io/badge/React_19-2b303c?logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-2b303c?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-2b303c?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-2b303c?logo=tailwindcss&logoColor=white)
+![Incus](https://img.shields.io/badge/Incus-2b303c?logo=linuxcontainers&logoColor=white)
+![TigerVNC](https://img.shields.io/badge/TigerVNC-2b303c)
+![noVNC](https://img.shields.io/badge/noVNC-2b303c)
+![Claude Agent SDK](https://img.shields.io/badge/Claude_Agent_SDK-2b303c?logo=claude&logoColor=white)
+
+Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
 
 [Setup](docs/setup.md) · [How it works](docs/how-it-works.md) · [Sandbox VMs](docs/sandbox.md) · [Security](docs/security.md) · [Live copy](docs/live-copy.md) · [Development](docs/development.md)
 
