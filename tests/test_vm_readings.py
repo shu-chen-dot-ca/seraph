@@ -304,6 +304,15 @@ def test_frozen_vm_is_not_asked_inside(vms, monkeypatch):
     assert reading["disk_used_gb"] is None
 
 
+def test_disk_use_incus_cannot_measure_is_not_a_number_below_zero(vms, monkeypatch):
+    # The server's storage pool (12-11): Incus gives usage -1 for the root disk, and the Dashboard showed "-0.0 GB".
+    record = vms.get("vm1")
+    state = {"status": "Running", "processes": -1, "cpu": {"usage": 10**9}, "memory": {"usage": 2 * 1024**3}, "disk": {"root": {"usage": -1, "total": 512 * 1024**3}}}
+    monkeypatch.setattr(record.vm, "state", lambda: state)
+
+    assert record.read_usage()["disk_used_gb"] is None
+
+
 # --- Copying files ---------------------------------------------------------------------------------------------------
 
 
