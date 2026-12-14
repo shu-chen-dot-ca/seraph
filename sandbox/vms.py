@@ -576,8 +576,10 @@ class VMRecord:
         disk_used_gb = None
         if self.last_disk is not None:
             disk_used_gb = self.last_disk[0]
+        # Incus's own number when it has one: on a pool it can't measure it gives -1 (the Dashboard showed "-0.0 GB"), or
+        # nothing.
         disks = state.get("disk") or {}
-        if "root" in disks and disks["root"].get("usage"):
+        if "root" in disks and (disks["root"].get("usage") or 0) > 0:
             disk_used_gb = disks["root"]["usage"] / 1024**3
         elif responding and (self.last_disk is None or now - self.last_disk[1] > DISK_SECONDS):
             # Noted even when it fails, so a VM that doesn't answer yet is asked again later, not every second.
