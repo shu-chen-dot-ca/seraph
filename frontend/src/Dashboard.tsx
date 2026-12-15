@@ -26,7 +26,8 @@ Under the top:
   Opened, Merged.
 - Tokens and cost: the tokens every Claude run used per period (input, cache written, cache read and output, from the
   usage log: github_searcher/token_usage.py), a line per model, no total; and Cost, what they all cost in USD, as gray
-  bars behind the lines on its own axis on the right. Models by their names (Opus 5.5).
+  bars behind the lines on its own axis on the right. Models by their names (Opus 5.5), in MODEL_NAMES' order, and
+  only those: any other one in the log has no line (claude-sonnet-5: one run ever, a flat line at 0).
   These two share one time axis: hovering a period in one marks it in both, with its numbers.
 - Limits, kept small (one short line each, two columns of the row): Automation's limits against what is used now,
   amber from 85%: pull requests opened today, open pull requests, the most open in one repository, agents working, and
@@ -104,12 +105,13 @@ const USD = new Intl.NumberFormat("en", { style: "currency", currency: "USD", no
 const OPENED = "text-[oklch(62.7%_0.155_149.214)] dark:text-[oklch(72.3%_0.175_149.579)]";
 const MERGED = "text-[oklch(55.8%_0.23_302.321)] dark:text-[oklch(62.7%_0.212_303.9)]";
 const CLOSED = "text-[oklch(57.7%_0.196_27.325)] dark:text-[oklch(63.7%_0.19_25.331)]";
-// A color per model, in the order they first show up.
+// A color per model, in MODEL_NAMES' order.
 const TOKEN_COLORS = ["text-sky-500", "text-amber-500", "text-teal-500", "text-pink-500", "text-lime-500", "text-violet-500", "text-orange-500", "text-rose-500"];
-// The Tokens chart's and the Agents table's names for models (others as they are; github_searcher/claude_models.py).
+// The Tokens chart's and the Agents table's names for models (github_searcher/claude_models.py), in the order the
+// chart lists them. The chart draws only these; the Agents table shows any other one by its own name.
 const MODEL_NAMES: Record<string, string> = {
-  "claude-fable-5-2": "Fable 5.2",
   "claude-opus-5-5": "Opus 5.5",
+  "claude-fable-5-2": "Fable 5.2",
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-haiku-5-5": "Haiku 5.5",
 };
@@ -657,11 +659,15 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
     index: index,
     text: index === count - 1 ? "Now" : new Date(periods[index].start).toLocaleString("en", range.length <= DAY ? TIME : DATE),
   }));
-  // The tokens' lines: one per model, and Cost's bars behind them. None before the first tokens arrive.
+  // The tokens' lines: one per model with a name here that used any in the range, in MODEL_NAMES' order, and Cost's
+  // bars behind them. None before the first tokens arrive.
   const tokenLines: Line[] = [];
-  models.forEach((model, index) => {
+  Object.keys(MODEL_NAMES).forEach((model, index) => {
+    if (!models.includes(model)) {
+      return;
+    }
     tokenLines.push({
-      title: MODEL_NAMES[model] ?? model,
+      title: MODEL_NAMES[model],
       color: TOKEN_COLORS[index % TOKEN_COLORS.length],
       values: periods.map((period) => period.byModel[model] ?? 0),
       pieces: [],
