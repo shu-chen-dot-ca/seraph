@@ -20,22 +20,39 @@ Pull requests someone else merged with a commit that credits you as co-author ("
 address>"), in a repository where you have a pull request closed without a merge (a maintainer closed yours and merged
 the fix themselves, with your credit), are in the table too, in their repository's row, marked "(co-author)", and the
 totals line ends "and co-authored N more". They don't change the three counts or the merge rate, which match GitHub's
-search. Only the
-part between START and END changes; everything else in README.md
-stays as you wrote it. When nothing changed, nothing is committed. A README.md without both markers is left alone.
-Both, and the full list, are committed on the repository's default branch, as you: pull before you push Seraph's own.
+search.
+
+A README.md is yours: only its parts between two markers change, <!-- name:start --> and <!-- name:end -->, each on a
+line of its own, and a README.md may have any of them (PARTS):
+- merged-prs: the totals line and the table above.
+- merged-prs-full: the totals line and the table with every merged pull request (the full list's).
+- merged-prs-heading: "## 242 pull requests merged in 58 projects" and under it the merge rate, the median time from
+  opened to merged in days, and a link to the list below (Seraph's own README starts with it).
+- merged-prs-counts: one line, how many merged in how many projects, the merge rate, and how many open and closed,
+  each count a link to its GitHub search (your profile's).
+- merged-prs-chart: the picture of CHART, a file in Seraph's own repository made here: how many were merged by the end
+  of each day, from the first to the newest, drawn as SVG in the app's dark look (nothing but text is needed to make
+  it, so it is made wherever Seraph runs). Its alt text says the same in words.
+And everywhere in a README.md, a link "**N** merged" to one repository's merged pull requests of yours
+(https://github.com/owner/name/pulls?q=is%3Apr+is%3Amerged+author%3Ayou) gets that repository's number. Everything else
+stays as you wrote it: the pull requests you picked as examples too. When nothing changed, nothing is committed.
+What changed in a repository (its README.md, and in Seraph's own the full list and the chart) is one commit on its
+default branch, as you: pull before you push Seraph's own. They are docs, so none of them makes a release
+(.github/workflows/ci.yml).
 
 The first time, when your profile repository isn't there yet, it is made, public, with a README.md that is FIRST_TEXT
 and the markers with the table between them.
 """
 
 import base64
+import re
+from datetime import date, datetime, timedelta
 from urllib.parse import quote_plus
 
 from github_searcher.projects import SELF_REPO
 
-START = "<!-- merged-prs:start -->"
-END = "<!-- merged-prs:end -->"
+# The parts a README.md can have, by the name in their markers (the top of this file).
+PARTS = ["merged-prs", "merged-prs-full", "merged-prs-heading", "merged-prs-counts", "merged-prs-chart"]
 FIRST_TEXT = "Hi, I'm Shu.\n\n"
 # GitHub's search gives at most 1000, 100 a page.
 MAX_PAGES = 10
@@ -45,6 +62,8 @@ MAX_SHOWN = 50
 MIN_LINES = 10
 # The full list, in Seraph's own repository.
 FULL_LIST = "docs/merged-prs.md"
+# The chart of merged pull requests over time, in Seraph's own repository.
+CHART = "docs/merged-over-time.svg"
 
 SEARCH_QUERY = """
 query($query: String!, $after: String) {
@@ -53,7 +72,7 @@ query($query: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number url mergedAt additions deletions
+        number url createdAt mergedAt additions deletions
         repository { nameWithOwner url stargazerCount }
       }
     }
@@ -62,10 +81,11 @@ query($query: String!, $after: String) {
 """
 
 
-def table(your_repositories, login: str, email: str) -> tuple[str, str]:
+def table(your_repositories, login: str, email: str) -> dict:
     """The totals line and the table, in Markdown: one row per repository with its stars, the most starred first, each
-    one's pull requests newest first. email is your noreply address, for the ones you co-authored. Returns the README's
-    part and the full list (FULL_LIST)."""
+    one's pull requests newest first. email is your noreply address, for the ones you co-authored. Returns
+    {"parts": each of PARTS' text, "full_list": FULL_LIST's, "chart": CHART's, "merged_in": how many of yours each
+    repository merged}."""
     query = f"is:pr is:merged is:public author:{login} -user:{login}"
     nodes = []
     after = None
@@ -179,7 +199,7 @@ def table(your_repositories, login: str, email: str) -> tuple[str, str]:
         full[name]["lines"].append(added + " " + removed)
 
     if not nodes:
-        return "No merged pull requests yet.", "# Merged pull requests\n\nNo merged pull requests yet.\n"
+        return {"parts": {"merged-prs": "No merged pull requests yet."}, "full_list": "# Merged pull requests\n\nNo merged pull requests yet.\n", "chart": "", "merged_in": {}}
     # Above the table, the totals of all of them, not only the ones shown. The empty line keeps the table from running
     # into it.
     seraph = "Seraph"
@@ -229,14 +249,82 @@ def table(your_repositories, login: str, email: str) -> tuple[str, str]:
             lines.append(f"And {more_prs}, on [GitHub's search]({merged_url}).")
 
     # The full list: the same totals and table, with all of them.
-    full_lines = ["# Merged pull requests", "", totals, ""]
+    full_lines = [totals, ""]
     full_lines.append("| Repository 🚀 | Stars 🌟 | Merged PR | Lines changed |")
     full_lines.append("| --- | --- | --- | --- |")
     for name, repo in sorted(full.items(), key=lambda item: item[1]["stars"], reverse=True):
         links = "<br>".join(repo["links"])
         changed = "<br>".join(repo["lines"])
         full_lines.append(f"| [{name}]({repo['url']}) 🚀 | {repo['stars']:,} 🌟 | {links} | {changed} |")
-    return "\n".join(lines), "\n".join(full_lines) + "\n"
+    parts = {"merged-prs": "\n".join(lines), "merged-prs-full": "\n".join(full_lines)}
+
+    # The heading: how many merged in how many projects, and under it the merge rate and the median time from opened
+    # to merged, in days.
+    waits = []
+    for node in nodes:
+        waited = datetime.fromisoformat(node["mergedAt"]) - datetime.fromisoformat(node["createdAt"])
+        waits.append(waited.total_seconds() / 86400)
+    waits.sort()
+    median = waits[len(waits) // 2]
+    if len(waits) % 2 == 0:
+        median = (waits[len(waits) // 2 - 1] + waits[len(waits) // 2]) / 2
+    heading = f"## {len(nodes):,} pull requests merged in {len(every_repo):,} projects"
+    under = f"{rate}% merge rate · {median:.1f} days to merge (median) · **[all of them are listed below](#merged-pull-requests)**"
+    parts["merged-prs-heading"] = heading + "\n\n" + under
+    # The counts, on one line.
+    parts["merged-prs-counts"] = f"**[{len(nodes):,} merged]({merged_url})** in {len(every_repo):,} projects · **{rate}%** merge rate · [{open_count:,} open]({open_url}) · [{len(closed):,} closed]({closed_url})"
+    # How many of yours each repository merged, for the "N merged" links.
+    merged_in = {}
+    for node in nodes:
+        name = node["repository"]["nameWithOwner"]
+        merged_in[name] = merged_in.get(name, 0) + 1
+
+    # The chart: how many were merged by the end of each day (UTC), from the day before the first, so the line starts
+    # at 0, to the day of the newest.
+    merged_days = sorted(date.fromisoformat(node["mergedAt"][:10]) for node in nodes)
+    days = []
+    day = merged_days[0] - timedelta(days=1)
+    while day <= merged_days[-1]:
+        days.append(day)
+        day += timedelta(days=1)
+    counts = [len([each for each in merged_days if each <= day]) for day in days]
+    # Its y axis: 0 to a round number at or over the total, in at most five equal steps.
+    step = 1
+    for each in [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]:
+        step = each
+        if each * 5 >= len(nodes):
+            break
+    top = (len(nodes) + step - 1) // step * step
+    # Drawn 1200 by 410, the plot from (65, 77) to (1110, 357), in the app's dark colors (frontend/src/index.css) and
+    # its merged purple. GitHub shows an SVG as a picture, which can't load fonts: the reader's own ones.
+    mono = "font-family=\"ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace\""
+    sans = "font-family=\"-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif\""
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 410" width="1200" height="410">']
+    svg.append('<rect x="0.5" y="0.5" width="1199" height="409" rx="12" fill="#161920" stroke="#20232c"/>')
+    svg.append(f'<text x="29" y="43" {sans} font-size="16" font-weight="600" fill="#e6e6ea">Merged pull requests</text>')
+    for value in range(0, top + 1, step):
+        y = 357 - value / top * 280
+        svg.append(f'<line x1="65" y1="{y:.1f}" x2="1110" y2="{y:.1f}" stroke="#232733"/>')
+        svg.append(f'<text x="53" y="{y + 4:.1f}" {mono} font-size="11" text-anchor="end" fill="#8b8b94">{value}</text>')
+    points = []
+    for index, day in enumerate(days):
+        x = 65 + index / (len(days) - 1) * 1045
+        points.append(f"{x:.1f},{357 - counts[index] / top * 280:.1f}")
+        # Under the line, the first of each month, and the 15th while the chart is under four months wide.
+        if day.day == 1 or (day.day == 15 and len(days) < 120):
+            svg.append(f'<text x="{x:.1f}" y="381" {mono} font-size="11" text-anchor="middle" fill="#8b8b94">{day:%b} {day.day}</text>')
+    svg.append(f'<polygon points="65,357 {" ".join(points)} 1110,357" fill="#a371f7" fill-opacity="0.1"/>')
+    svg.append(f'<polyline points="{" ".join(points)}" fill="none" stroke="#a371f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>')
+    # The newest one's dot, with the total beside it.
+    last_y = 357 - len(nodes) / top * 280
+    svg.append(f'<circle cx="1110" cy="{last_y:.1f}" r="5" fill="#a371f7"/>')
+    svg.append(f'<text x="1124" y="{last_y + 5:.1f}" {mono} font-size="15" fill="#e6e6ea">{len(nodes):,}</text>')
+    svg.append("</svg>")
+    # In a README.md: the picture, with the same in words. The path is Seraph's own repository's, where the README is.
+    first = merged_days[0]
+    newest = merged_days[-1]
+    parts["merged-prs-chart"] = f"![Merged pull requests, from the first on {first:%B} {first.day} to {len(nodes):,} on {newest:%B} {newest.day}]({CHART})"
+    return {"parts": parts, "full_list": "# Merged pull requests\n\n" + "\n".join(full_lines) + "\n", "chart": "\n".join(svg) + "\n", "merged_in": merged_in}
 
 
 def update(your_repositories) -> str:
@@ -249,9 +337,9 @@ def update(your_repositories) -> str:
     profile = f"{login}/{login}"
     # Your noreply address, the one every commit of yours goes out with (github_account.py).
     email = f"{account['id']}+{login}@users.noreply.github.com"
-    part, full_list = table(your_repositories, login, email)
-    section = START + "\n" + part + "\n" + END
-    # Seraph's own README shows the same table (its Merged upstream part). Not when the app's repo isn't known.
+    numbers = table(your_repositories, login, email)
+    parts = numbers["parts"]
+    # Seraph's own README has its parts too. Not when the app's repo isn't known.
     repos = [profile]
     if SELF_REPO != "":
         repos.append(SELF_REPO)
@@ -263,50 +351,69 @@ def update(your_repositories) -> str:
             response = client.post("/user/repos", json={"name": login, "private": False})
         response.raise_for_status()
 
-        # The full list first, in Seraph's own repository: both READMEs link to it.
-        if SELF_REPO != "":
-            response = client.get(f"/repos/{SELF_REPO}/contents/{FULL_LIST}")
-            body = {"message": "docs(readme): update the full list of merged pull requests", "content": base64.b64encode(full_list.encode()).decode()}
-            old = ""
-            if response.status_code != 404:
-                response.raise_for_status()
-                old = base64.b64decode(response.json()["content"]).decode()
-                body["sha"] = response.json()["sha"]
-            if old == full_list:
-                done.append(f"{SELF_REPO}'s {FULL_LIST} is up to date.")
-            else:
-                response = client.put(f"/repos/{SELF_REPO}/contents/{FULL_LIST}", json=body)
-                response.raise_for_status()
-                done.append(f"Updated {SELF_REPO}'s {FULL_LIST}.")
-
         for repo in repos:
             response = client.get(f"/repos/{repo}/contents/README.md")
             # No README.md yet in your profile repository (a new repository is empty: also 404).
             if response.status_code == 404 and repo == profile:
-                text = FIRST_TEXT + section + "\n"
+                text = FIRST_TEXT + "<!-- merged-prs:start -->\n" + parts["merged-prs"] + "\n<!-- merged-prs:end -->\n"
                 body = {"message": "docs(readme): add merged pull requests", "content": base64.b64encode(text.encode()).decode()}
                 response = client.put(f"/repos/{repo}/contents/README.md", json=body)
                 response.raise_for_status()
                 done.append(f"Made {repo}'s README.md.")
                 continue
             response.raise_for_status()
-            readme = response.json()
-            old = base64.b64decode(readme["content"]).decode()
-            start = old.find(START)
-            end = old.find(END)
-            if start == -1 or end < start:
-                done.append(f"{repo}'s README.md has no {START} and {END}: left alone.")
+            old = base64.b64decode(response.json()["content"]).decode()
+            new = old
+            # Each part the README has both markers of. An empty line before the end one: a table's last row would take
+            # the marker in as a row of its own.
+            for name in PARTS:
+                start = new.find(f"<!-- {name}:start -->")
+                end = new.find(f"<!-- {name}:end -->")
+                if name not in parts or start == -1 or end < start:
+                    continue
+                new = new[:start] + f"<!-- {name}:start -->\n{parts[name]}\n\n" + new[end:]
+            # And each "N merged" link to one repository's merged pull requests of yours: its number now.
+            for name, count in numbers["merged_in"].items():
+                link = f"merged](https://github.com/{name}/pulls?q=is%3Apr+is%3Amerged+author%3A{login})"
+                new = re.sub(r"\[\*\*[\d,]+\*\* " + re.escape(link), f"[**{count:,}** {link}", new, flags=re.IGNORECASE)
+            # The files that changed, by path.
+            changed = {}
+            if new != old:
+                changed["README.md"] = new
+            # Seraph's own repository also has the full list and the chart (no chart before the first merge).
+            files = {}
+            if repo == SELF_REPO:
+                files[FULL_LIST] = numbers["full_list"]
+            if repo == SELF_REPO and numbers["chart"] != "":
+                files[CHART] = numbers["chart"]
+            for name, wanted in files.items():
+                response = client.get(f"/repos/{repo}/contents/{name}")
+                old = ""
+                if response.status_code != 404:
+                    response.raise_for_status()
+                    old = base64.b64decode(response.json()["content"]).decode()
+                if old != wanted:
+                    changed[name] = wanted
+            if not changed:
+                done.append(f"{repo} is up to date.")
                 continue
-            new = old[:start] + section + old[end + len(END):]
-            if new == old:
-                done.append(f"{repo}'s README.md is up to date.")
-                continue
-            body = {
-                "message": "docs(readme): update merged pull requests",
-                "content": base64.b64encode(new.encode()).decode(),
-                "sha": readme["sha"],
-            }
-            response = client.put(f"/repos/{repo}/contents/README.md", json=body)
+            # One commit with all of them, on top of the default branch (GitHub's Git database API: a tree with the new
+            # files over the branch's, a commit of it, then the branch moved to that commit). Until 12-15 each file was
+            # a commit of its own. A push that got in between makes the last step fail: the next update does it again.
+            response = client.get(f"/repos/{repo}")
             response.raise_for_status()
-            done.append(f"Updated {repo}'s README.md.")
+            branch = response.json()["default_branch"]
+            response = client.get(f"/repos/{repo}/git/ref/heads/{branch}")
+            response.raise_for_status()
+            head = response.json()["object"]["sha"]
+            response = client.get(f"/repos/{repo}/git/commits/{head}")
+            response.raise_for_status()
+            tree = [{"path": name, "mode": "100644", "type": "blob", "content": wanted} for name, wanted in changed.items()]
+            response = client.post(f"/repos/{repo}/git/trees", json={"base_tree": response.json()["tree"]["sha"], "tree": tree})
+            response.raise_for_status()
+            response = client.post(f"/repos/{repo}/git/commits", json={"message": "docs(readme): update merged pull requests", "tree": response.json()["sha"], "parents": [head]})
+            response.raise_for_status()
+            response = client.patch(f"/repos/{repo}/git/refs/heads/{branch}", json={"sha": response.json()["sha"]})
+            response.raise_for_status()
+            done.append(f"Updated {repo}'s {', '.join(changed)}.")
     return " ".join(done)
