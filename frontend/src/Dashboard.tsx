@@ -15,9 +15,11 @@ Under the top:
   length a little after it, always at the same place whatever the range, green when it is good, red when it is bad (for
   Tokens and cost, less is good). The previous one on hover.
 - Pull requests: opened, merged and closed per period, as three lines in GitHub's colors; Open, the pull requests still
-  open at the end of each period (now for the last one), in blue, all on a log scale (0, 1, 3, 10, 30, ...: a count's
-  height is log(1 + count), so 0 sits at the bottom); and Merge rate: the overall one at the end of each period
-  (merged of all merged and closed by then, whatever the range), dotted gray, on its own 0-100% axis on the right. Open PR limit in
+  open at the end of each period (now for the last one), in blue, all on a log scale on the right (0, 1, 3, 10, 30, ...:
+  a count's height is log(1 + count), so 0 sits at the bottom); and Merge rate: the overall one at the end of each period
+  (merged of all merged and closed by then, whatever the range), dotted gray, on its own 0-100% axis on the left. The
+  counts' axis is the right one, where their lines end: until 12-15 the percents were there, and Open's blue line, ending
+  by "75%", read as a merge rate falling under 75%. Open PR limit in
   its header is Automation's Open pull requests limit (PUT /api/automation on Enter or leaving the box; empty:
   no limit). The box takes only 1 to 999: a keystroke or paste that would make it anything else is ignored. Set, it is
   a dashed blue line at that count, and the axis goes up to it. Back to front: Open PR limit, Merge rate, Open, Closed,
@@ -681,19 +683,20 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
   }
   // The pull requests' lines, and the Open PR limit when there is one.
   const prLines: Line[] = [
-    { title: "Opened", color: OPENED, values: periods.map((period) => period.opened), pieces: [], right: false, stroke: "solid", layer: 4 },
-    { title: "Merged", color: MERGED, values: periods.map((period) => period.merged), pieces: [], right: false, stroke: "solid", layer: 5 },
-    { title: "Closed", color: CLOSED, values: periods.map((period) => period.closed), pieces: [], right: false, stroke: "solid", layer: 3 },
-    { title: "Open", color: "text-sky-600 dark:text-sky-500", values: periods.map((period) => period.open), pieces: [], right: false, stroke: "solid", layer: 2 },
-    { title: "Merge rate", color: "text-foreground/60", values: periods.map((period) => period.rate), pieces: [], right: true, stroke: "dotted", layer: 1 },
+    { title: "Opened", color: OPENED, values: periods.map((period) => period.opened), pieces: [], right: true, stroke: "solid", layer: 4 },
+    { title: "Merged", color: MERGED, values: periods.map((period) => period.merged), pieces: [], right: true, stroke: "solid", layer: 5 },
+    { title: "Closed", color: CLOSED, values: periods.map((period) => period.closed), pieces: [], right: true, stroke: "solid", layer: 3 },
+    { title: "Open", color: "text-sky-600 dark:text-sky-500", values: periods.map((period) => period.open), pieces: [], right: true, stroke: "solid", layer: 2 },
+    { title: "Merge rate", color: "text-foreground/60", values: periods.map((period) => period.rate), pieces: [], right: false, stroke: "dotted", layer: 1 },
   ];
   if (openLimit !== null) {
-    prLines.push({ title: "Open PR limit", color: "text-sky-600 dark:text-sky-500", values: periods.map(() => openLimit), pieces: [], right: false, stroke: "dashed", layer: 0 });
+    prLines.push({ title: "Open PR limit", color: "text-sky-600 dark:text-sky-500", values: periods.map(() => openLimit), pieces: [], right: true, stroke: "dashed", layer: 0 });
   }
 
   const percentTicks = [0, 25, 50, 75, 100];
-  // A chart: its lines on the left axis (top, ticks, unit; log: a log scale, log(1 + value)), and those marked right on
-  // the right axis (none without rightTicks; rightFormat writes its numbers). empty: what it says without lines.
+  // A chart: its lines on the left axis (top, ticks, unit), and those marked right on the right axis (none without
+  // rightTicks; rightFormat writes its numbers; rightLog: a log scale, log(1 + value)). empty: what it says without
+  // lines.
   const charts: {
     key: string;
     title: string;
@@ -702,9 +705,9 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
     top: number;
     ticks: number[];
     unit: string;
-    log: boolean;
     rightTop: number;
     rightTicks: number[];
+    rightLog: boolean;
     rightFormat: (value: number) => string;
     labels: string[];
     axis: { index: number; text: string }[];
@@ -716,13 +719,13 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
       title: "Pull requests",
       tab: "open",
       detail: range.per,
-      top: prTop,
-      ticks: prTicks,
-      unit: "",
-      log: true,
-      rightTop: 100,
-      rightTicks: percentTicks,
-      rightFormat: (value) => `${Math.round(value)}%`,
+      top: 100,
+      ticks: percentTicks,
+      unit: "%",
+      rightTop: prTop,
+      rightTicks: prTicks,
+      rightLog: true,
+      rightFormat: (value) => SHORT.format(Math.round(value)),
       labels: periods.map((period) => period.label),
       axis: prAxis,
       lines: prLines,
@@ -736,9 +739,9 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
       top: tokenTop,
       ticks: tokenTicks,
       unit: "",
-      log: false,
       rightTop: centsTop / 100,
       rightTicks: usage.length > 0 ? costTicks : [],
+      rightLog: false,
       rightFormat: (value) => USD.format(value),
       labels: periods.map((period) => period.label),
       axis: prAxis,
@@ -767,7 +770,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
           run = [];
           return;
         }
-        const share = chart.log && !line.right ? Math.log1p(value) / Math.log1p(top) : value / top;
+        const share = chart.rightLog && line.right ? Math.log1p(value) / Math.log1p(top) : value / top;
         run.push({ x: ((index + 0.5) / line.values.length) * 100, y: 100 - Math.min(share, 1) * 100 });
       });
       if (run.length > 0) {
@@ -865,7 +868,7 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                     <span
                       key={value}
                       className="absolute right-0 translate-y-1/2"
-                      style={{ bottom: `${(chart.log ? Math.log1p(value) / Math.log1p(chart.top) : value / chart.top) * 100}%` }}
+                      style={{ bottom: `${(value / chart.top) * 100}%` }}
                     >
                       {SHORT.format(value)}
                       {chart.unit}
@@ -873,11 +876,13 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                   ))}
                 </div>
                 <div className="relative flex-1">
-                  {chart.ticks.map((value) => (
+                  {/* The grid lines: the left axis's, or the right one's when that is a log scale, which can't be read
+                      without them. */}
+                  {(chart.rightLog ? chart.rightTicks : chart.ticks).map((value) => (
                     <div
                       key={value}
                       className={cn("absolute inset-x-0 border-t", value > 0 && "border-dashed border-border/60")}
-                      style={{ bottom: `${(chart.log ? Math.log1p(value) / Math.log1p(chart.top) : value / chart.top) * 100}%` }}
+                      style={{ bottom: `${(chart.rightLog ? Math.log1p(value) / Math.log1p(chart.rightTop) : value / chart.top) * 100}%` }}
                     />
                   ))}
                   {/* Bars, behind every line: one per period, the middle 90% of its column, rounded on top. */}
@@ -969,7 +974,11 @@ export default function Dashboard(props: { vm: string | null; vmDesktop: number 
                 {chart.rightTicks.length > 0 && (
                   <div className="relative w-12 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                     {chart.rightTicks.map((value) => (
-                      <span key={value} className="absolute left-0 translate-y-1/2" style={{ bottom: `${(value / chart.rightTop) * 100}%` }}>
+                      <span
+                        key={value}
+                        className="absolute left-0 translate-y-1/2"
+                        style={{ bottom: `${(chart.rightLog ? Math.log1p(value) / Math.log1p(chart.rightTop) : value / chart.rightTop) * 100}%` }}
+                      >
                         {chart.rightFormat(value)}
                       </span>
                     ))}
