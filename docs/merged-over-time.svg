@@ -3,22 +3,18 @@
 <text x="29" y="43" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#e6e6ea">Merged pull requests</text>
 <line x1="65" y1="357.0" x2="1110" y2="357.0" stroke="#232733"/>
 <text x="53" y="361.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">0</text>
-<line x1="65" y1="301.0" x2="1110" y2="301.0" stroke="#232733"/>
-<text x="53" y="305.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">50</text>
-<line x1="65" y1="245.0" x2="1110" y2="245.0" stroke="#232733"/>
-<text x="53" y="249.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">100</text>
-<line x1="65" y1="189.0" x2="1110" y2="189.0" stroke="#232733"/>
-<text x="53" y="193.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">150</text>
-<line x1="65" y1="133.0" x2="1110" y2="133.0" stroke="#232733"/>
-<text x="53" y="137.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">200</text>
+<line x1="65" y1="263.7" x2="1110" y2="263.7" stroke="#232733"/>
+<text x="53" y="267.7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">100</text>
+<line x1="65" y1="170.3" x2="1110" y2="170.3" stroke="#232733"/>
+<text x="53" y="174.3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">200</text>
 <line x1="65" y1="77.0" x2="1110" y2="77.0" stroke="#232733"/>
-<text x="53" y="81.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">250</text>
+<text x="53" y="81.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="end" fill="#8b8b94">300</text>
 <text x="150.3" y="381" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="middle" fill="#8b8b94">Nov 1</text>
 <text x="448.9" y="381" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="middle" fill="#8b8b94">Nov 15</text>
 <text x="790.1" y="381" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="middle" fill="#8b8b94">Dec 1</text>
 <text x="1088.7" y="381" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" text-anchor="middle" fill="#8b8b94">Dec 15</text>
-<polygon points="65,357 65.0,357.0 86.3,355.9 107.7,355.9 129.0,355.9 150.3,355.9 171.6,351.4 193.0,348.0 214.3,344.7 235.6,344.7 256.9,344.7 278.3,343.6 299.6,338.0 320.9,329.0 342.2,324.5 363.6,322.3 384.9,313.3 406.2,287.6 427.6,278.6 448.9,273.0 470.2,266.3 491.5,256.2 512.9,245.0 534.2,232.7 555.5,223.7 576.8,221.5 598.2,218.1 619.5,212.5 640.8,205.8 662.1,195.7 683.5,182.3 704.8,177.8 726.1,172.2 747.4,159.9 768.8,154.3 790.1,145.3 811.4,143.1 832.8,137.5 854.1,129.6 875.4,129.6 896.7,129.6 918.1,127.4 939.4,122.9 960.7,115.1 982.0,101.6 1003.4,94.9 1024.7,89.3 1046.0,87.1 1067.3,86.0 1088.7,83.7 1110.0,79.2 1110,357" fill="#a371f7" fill-opacity="0.1"/>
-<polyline points="65.0,357.0 86.3,355.9 107.7,355.9 129.0,355.9 150.3,355.9 171.6,351.4 193.0,348.0 214.3,344.7 235.6,344.7 256.9,344.7 278.3,343.6 299.6,338.0 320.9,329.0 342.2,324.5 363.6,322.3 384.9,313.3 406.2,287.6 427.6,278.6 448.9,273.0 470.2,266.3 491.5,256.2 512.9,245.0 534.2,232.7 555.5,223.7 576.8,221.5 598.2,218.1 619.5,212.5 640.8,205.8 662.1,195.7 683.5,182.3 704.8,177.8 726.1,172.2 747.4,159.9 768.8,154.3 790.1,145.3 811.4,143.1 832.8,137.5 854.1,129.6 875.4,129.6 896.7,129.6 918.1,127.4 939.4,122.9 960.7,115.1 982.0,101.6 1003.4,94.9 1024.7,89.3 1046.0,87.1 1067.3,86.0 1088.7,83.7 1110.0,79.2" fill="none" stroke="#a371f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1110" cy="79.2" r="5" fill="#a371f7"/>
-<text x="1124" y="84.2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6e6ea">248</text>
+<polygon points="65,357 65.0,357.0 86.3,356.1 107.7,356.1 129.0,356.1 150.3,356.1 171.6,352.3 193.0,349.5 214.3,346.7 235.6,346.7 256.9,346.7 278.3,345.8 299.6,341.1 320.9,333.7 342.2,329.9 363.6,328.1 384.9,320.6 406.2,299.1 427.6,291.7 448.9,287.0 470.2,281.4 491.5,273.0 512.9,263.7 534.2,253.4 555.5,245.9 576.8,244.1 598.2,241.3 619.5,236.6 640.8,231.0 662.1,222.6 683.5,211.4 704.8,207.7 726.1,203.0 747.4,192.7 768.8,188.1 790.1,180.6 811.4,178.7 832.8,174.1 854.1,167.5 875.4,167.5 896.7,167.5 918.1,165.7 939.4,161.9 960.7,155.4 982.0,144.2 1003.4,138.6 1024.7,133.9 1046.0,132.1 1067.3,131.1 1088.7,129.3 1110.0,120.9 1110,357" fill="#a371f7" fill-opacity="0.1"/>
+<polyline points="65.0,357.0 86.3,356.1 107.7,356.1 129.0,356.1 150.3,356.1 171.6,352.3 193.0,349.5 214.3,346.7 235.6,346.7 256.9,346.7 278.3,345.8 299.6,341.1 320.9,333.7 342.2,329.9 363.6,328.1 384.9,320.6 406.2,299.1 427.6,291.7 448.9,287.0 470.2,281.4 491.5,273.0 512.9,263.7 534.2,253.4 555.5,245.9 576.8,244.1 598.2,241.3 619.5,236.6 640.8,231.0 662.1,222.6 683.5,211.4 704.8,207.7 726.1,203.0 747.4,192.7 768.8,188.1 790.1,180.6 811.4,178.7 832.8,174.1 854.1,167.5 875.4,167.5 896.7,167.5 918.1,165.7 939.4,161.9 960.7,155.4 982.0,144.2 1003.4,138.6 1024.7,133.9 1046.0,132.1 1067.3,131.1 1088.7,129.3 1110.0,120.9" fill="none" stroke="#a371f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1110" cy="120.9" r="5" fill="#a371f7"/>
+<text x="1124" y="125.9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6e6ea">253</text>
 </svg>
