@@ -9,7 +9,7 @@
 </div>
 
 <!-- merged-prs-heading:start -->
-## 260 pull requests merged in 63 projects
+## 261 pull requests merged in 64 projects
 
 84% merge rate · 1.5 days to merge (median) · **[all of them are listed below](#merged-pull-requests)**
 
@@ -37,7 +37,7 @@
 </table>
 
 <!-- merged-prs-chart:start -->
-![Merged pull requests, from the first on October 29 to 260 on December 17](docs/merged-over-time.svg)
+![Merged pull requests, from the first on October 29 to 261 on December 17](docs/merged-over-time.svg)
 
 <!-- merged-prs-chart:end -->
 
@@ -79,11 +79,11 @@ Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
 ## Merged pull requests
 
 <!-- merged-prs-full:start -->
-[Seraph](https://github.com/shu-chen-dot-ca/seraph) has merged [260 PRs](https://github.com/search?q=is%3Apr+is%3Amerged+is%3Apublic+author%3Ashu-chen-dot-ca+-user%3Ashu-chen-dot-ca&type=pullrequests) across 63 repositories with a merge rate of 84% ([47 open](https://github.com/search?q=is%3Apr+is%3Aopen+is%3Apublic+author%3Ashu-chen-dot-ca+-user%3Ashu-chen-dot-ca&type=pullrequests), [48 closed](https://github.com/search?q=is%3Apr+is%3Aclosed+is%3Aunmerged+is%3Apublic+author%3Ashu-chen-dot-ca+-user%3Ashu-chen-dot-ca&type=pullrequests)) and co-authored 3 more
+[Seraph](https://github.com/shu-chen-dot-ca/seraph) has merged [261 PRs](https://github.com/search?q=is%3Apr+is%3Amerged+is%3Apublic+author%3Ashu-chen-dot-ca+-user%3Ashu-chen-dot-ca&type=pullrequests) across 64 repositories with a merge rate of 84% ([46 open](https://github.com/search?q=is%3Apr+is%3Aopen+is%3Apublic+author%3Ashu-chen-dot-ca+-user%3Ashu-chen-dot-ca&type=pullrequests), [48 closed](https://github.com/search?q=is%3Apr+is%3Aclosed+is%3Aunmerged+is%3Apublic+author%3Ashu-chen-dot-ca+-user%3Ashu-chen-dot-ca&type=pullrequests)) and co-authored 3 more
 
 | Repository 🚀 | Stars 🌟 | Merged PR | Lines changed |
 | --- | --- | --- | --- |
-| [openclaw/openclaw](https://github.com/openclaw/openclaw) 🚀 | 396,351 🌟 | [#205130](https://github.com/openclaw/openclaw/pull/205130)<br>[#204881](https://github.com/openclaw/openclaw/pull/204881)<br>[#204900](https://github.com/openclaw/openclaw/pull/204900)<br>[#204918](https://github.com/openclaw/openclaw/pull/204918) (co-author) | $`\color{green}\textsf{+345}`$ $`\color{red}\textsf{-33}`$<br>$`\color{green}\textsf{+59}`$ $`\color{red}\textsf{-22}`$<br>$`\color{green}\textsf{+52}`$ $`\color{red}\textsf{-2}`$<br>$`\color{green}\textsf{+23}`$ $`\color{red}\textsf{-1}`$ |
+| [openclaw/openclaw](https://github.com/openclaw/openclaw) 🚀 | 396,352 🌟 | [#205130](https://github.com/openclaw/openclaw/pull/205130)<br>[#204881](https://github.com/openclaw/openclaw/pull/204881)<br>[#204900](https://github.com/openclaw/openclaw/pull/204900)<br>[#204918](https://github.com/openclaw/openclaw/pull/204918) (co-author) | $`\color{green}\textsf{+345}`$ $`\color{red}\textsf{-33}`$<br>$`\color{green}\textsf{+59}`$ $`\color{red}\textsf{-22}`$<br>$`\color{green}\textsf{+52}`$ $`\color{red}\textsf{-2}`$<br>$`\color{green}\textsf{+23}`$ $`\color{red}\textsf{-1}`$ |
 | [thedotmack/claude-mem](https://github.com/thedotmack/claude-mem) 🚀 | 123,213 🌟 | [#7091](https://github.com/thedotmack/claude-mem/pull/7091) | $`\color{green}\textsf{+58}`$ $`\color{red}\textsf{-7}`$ |
 | [agentscope-ai/QwenPaw](https://github.com/agentscope-ai/QwenPaw) 🚀 | 38,475 🌟 | [#8704](https://github.com/agentscope-ai/QwenPaw/pull/8704) | $`\color{green}\textsf{+1}`$ $`\color{red}\textsf{-1}`$ |
 | [agentscope-ai/agentscope](https://github.com/agentscope-ai/agentscope) 🚀 | 37,683 🌟 | [#4102](https://github.com/agentscope-ai/agentscope/pull/4102) | $`\color{green}\textsf{+137}`$ $`\color{red}\textsf{-2}`$ |
@@ -92,7 +92,7 @@ Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
 | [composer/composer](https://github.com/composer/composer) 🚀 | 29,595 🌟 | [#13303](https://github.com/composer/composer/pull/13303) | $`\color{green}\textsf{+67}`$ $`\color{red}\textsf{-9}`$ |
 | [celery/celery](https://github.com/celery/celery) 🚀 | 29,381 🌟 | [#11166](https://github.com/celery/celery/pull/11166) | $`\color{green}\textsf{+37}`$ $`\color{red}\textsf{-0}`$ |
 | [reflex-dev/reflex](https://github.com/reflex-dev/reflex) 🚀 | 29,090 🌟 | [#8038](https://github.com/reflex-dev/reflex/pull/8038) | $`\color{green}\textsf{+5}`$ $`\color{red}\textsf{-4}`$ |
-| [xerj-org/xerj](https://github.com/xerj-org/xerj) 🚀 | 27,579 🌟 | [#3255](https://github.com/xerj-org/xerj/pull/3255)<br>[#3062](https://github.com/xerj-org/xerj/pull/3062)<br>[#3112](https://github.com/xerj-org/xerj/pull/3112) | $`\color{green}\textsf{+116}`$ $`\color{red}\textsf{-4}`$<br>$`\color{green}\textsf{+293}`$ $`\color{red}\textsf{-15}`$<br>$`\color{green}\textsf{+2}`$ $`\color{red}\textsf{-1}`$ |
+| [xerj-org/xerj](https://github.com/xerj-org/xerj) 🚀 | 27,580 🌟 | [#3255](https://github.com/xerj-org/xerj/pull/3255)<br>[#3062](https://github.com/xerj-org/xerj/pull/3062)<br>[#3112](https://github.com/xerj-org/xerj/pull/3112) | $`\color{green}\textsf{+116}`$ $`\color{red}\textsf{-4}`$<br>$`\color{green}\textsf{+293}`$ $`\color{red}\textsf{-15}`$<br>$`\color{green}\textsf{+2}`$ $`\color{red}\textsf{-1}`$ |
 | [readest/readest](https://github.com/readest/readest) 🚀 | 27,435 🌟 | [#8852](https://github.com/readest/readest/pull/8852)<br>[#8834](https://github.com/readest/readest/pull/8834) | $`\color{green}\textsf{+89}`$ $`\color{red}\textsf{-3}`$<br>$`\color{green}\textsf{+227}`$ $`\color{red}\textsf{-7}`$ |
 | [tabler/tabler-icons](https://github.com/tabler/tabler-icons) 🚀 | 23,058 🌟 | [#1780](https://github.com/tabler/tabler-icons/pull/1780) | $`\color{green}\textsf{+6}`$ $`\color{red}\textsf{-1}`$ |
 | [RustPython/RustPython](https://github.com/RustPython/RustPython) 🚀 | 22,550 🌟 | [#10040](https://github.com/RustPython/RustPython/pull/10040)<br>[#10041](https://github.com/RustPython/RustPython/pull/10041) | $`\color{green}\textsf{+60}`$ $`\color{red}\textsf{-27}`$<br>$`\color{green}\textsf{+26}`$ $`\color{red}\textsf{-2}`$ |
@@ -105,7 +105,7 @@ Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
 | [odin-lang/Odin](https://github.com/odin-lang/Odin) 🚀 | 12,554 🌟 | [#8629](https://github.com/odin-lang/Odin/pull/8629) | $`\color{green}\textsf{+9}`$ $`\color{red}\textsf{-8}`$ |
 | [jetify-com/devbox](https://github.com/jetify-com/devbox) 🚀 | 12,534 🌟 | [#3150](https://github.com/jetify-com/devbox/pull/3150)<br>[#3149](https://github.com/jetify-com/devbox/pull/3149)<br>[#3148](https://github.com/jetify-com/devbox/pull/3148) | $`\color{green}\textsf{+25}`$ $`\color{red}\textsf{-12}`$<br>$`\color{green}\textsf{+55}`$ $`\color{red}\textsf{-1}`$<br>$`\color{green}\textsf{+1}`$ $`\color{red}\textsf{-1}`$ |
 | [lancedb/lancedb](https://github.com/lancedb/lancedb) 🚀 | 12,095 🌟 | [#4922](https://github.com/lancedb/lancedb/pull/4922) | $`\color{green}\textsf{+53}`$ $`\color{red}\textsf{-53}`$ |
-| [devicons/devicon](https://github.com/devicons/devicon) 🚀 | 11,893 🌟 | [#2974](https://github.com/devicons/devicon/pull/2974) | $`\color{green}\textsf{+26}`$ $`\color{red}\textsf{-0}`$ |
+| [devicons/devicon](https://github.com/devicons/devicon) 🚀 | 11,892 🌟 | [#2974](https://github.com/devicons/devicon/pull/2974) | $`\color{green}\textsf{+26}`$ $`\color{red}\textsf{-0}`$ |
 | [apple/pkl](https://github.com/apple/pkl) 🚀 | 11,606 🌟 | [#2017](https://github.com/apple/pkl/pull/2017)<br>[#2016](https://github.com/apple/pkl/pull/2016) | $`\color{green}\textsf{+143}`$ $`\color{red}\textsf{-14}`$<br>$`\color{green}\textsf{+25}`$ $`\color{red}\textsf{-4}`$ |
 | [MakazhanAlpamys/Soup](https://github.com/MakazhanAlpamys/Soup) 🚀 | 11,230 🌟 | [#2382](https://github.com/MakazhanAlpamys/Soup/pull/2382) | $`\color{green}\textsf{+213}`$ $`\color{red}\textsf{-23}`$ |
 | [wwmm/easyeffects](https://github.com/wwmm/easyeffects) 🚀 | 10,627 🌟 | [#5543](https://github.com/wwmm/easyeffects/pull/5543) | $`\color{green}\textsf{+45}`$ $`\color{red}\textsf{-7}`$ |
@@ -120,7 +120,7 @@ Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
 | [melgarafael/DeskcommCRM](https://github.com/melgarafael/DeskcommCRM) 🚀 | 5,764 🌟 | [#5063](https://github.com/melgarafael/DeskcommCRM/pull/5063)<br>[#4505](https://github.com/melgarafael/DeskcommCRM/pull/4505)<br>[#4556](https://github.com/melgarafael/DeskcommCRM/pull/4556)<br>[#4465](https://github.com/melgarafael/DeskcommCRM/pull/4465)<br>[#4298](https://github.com/melgarafael/DeskcommCRM/pull/4298) | $`\color{green}\textsf{+170}`$ $`\color{red}\textsf{-22}`$<br>$`\color{green}\textsf{+253}`$ $`\color{red}\textsf{-11}`$<br>$`\color{green}\textsf{+286}`$ $`\color{red}\textsf{-90}`$<br>$`\color{green}\textsf{+119}`$ $`\color{red}\textsf{-33}`$<br>$`\color{green}\textsf{+185}`$ $`\color{red}\textsf{-16}`$ |
 | [amber-lang/amber](https://github.com/amber-lang/amber) 🚀 | 5,248 🌟 | [#1199](https://github.com/amber-lang/amber/pull/1199) | $`\color{green}\textsf{+107}`$ $`\color{red}\textsf{-83}`$ |
 | [kimai/kimai](https://github.com/kimai/kimai) 🚀 | 5,217 🌟 | [#6324](https://github.com/kimai/kimai/pull/6324) | $`\color{green}\textsf{+1}`$ $`\color{red}\textsf{-1}`$ |
-| [grimmory-tools/grimmory](https://github.com/grimmory-tools/grimmory) 🚀 | 5,033 🌟 | [#3135](https://github.com/grimmory-tools/grimmory/pull/3135)<br>[#3137](https://github.com/grimmory-tools/grimmory/pull/3137)<br>[#3136](https://github.com/grimmory-tools/grimmory/pull/3136)<br>[#3111](https://github.com/grimmory-tools/grimmory/pull/3111) | $`\color{green}\textsf{+65}`$ $`\color{red}\textsf{-0}`$<br>$`\color{green}\textsf{+101}`$ $`\color{red}\textsf{-3}`$<br>$`\color{green}\textsf{+108}`$ $`\color{red}\textsf{-4}`$<br>$`\color{green}\textsf{+4}`$ $`\color{red}\textsf{-0}`$ |
+| [grimmory-tools/grimmory](https://github.com/grimmory-tools/grimmory) 🚀 | 5,034 🌟 | [#3135](https://github.com/grimmory-tools/grimmory/pull/3135)<br>[#3137](https://github.com/grimmory-tools/grimmory/pull/3137)<br>[#3136](https://github.com/grimmory-tools/grimmory/pull/3136)<br>[#3111](https://github.com/grimmory-tools/grimmory/pull/3111) | $`\color{green}\textsf{+65}`$ $`\color{red}\textsf{-0}`$<br>$`\color{green}\textsf{+101}`$ $`\color{red}\textsf{-3}`$<br>$`\color{green}\textsf{+108}`$ $`\color{red}\textsf{-4}`$<br>$`\color{green}\textsf{+4}`$ $`\color{red}\textsf{-0}`$ |
 | [skyhook-io/radar](https://github.com/skyhook-io/radar) 🚀 | 4,478 🌟 | [#2655](https://github.com/skyhook-io/radar/pull/2655) | $`\color{green}\textsf{+21}`$ $`\color{red}\textsf{-2}`$ |
 | [pipeshub-ai/pipeshub-ai](https://github.com/pipeshub-ai/pipeshub-ai) 🚀 | 4,213 🌟 | [#5702](https://github.com/pipeshub-ai/pipeshub-ai/pull/5702) | $`\color{green}\textsf{+124}`$ $`\color{red}\textsf{-5}`$ |
 | [carthage-software/mago](https://github.com/carthage-software/mago) 🚀 | 3,611 🌟 | [#2694](https://github.com/carthage-software/mago/pull/2694) | $`\color{green}\textsf{+80}`$ $`\color{red}\textsf{-1}`$ |
@@ -147,5 +147,6 @@ Built by [Shu Chen](https://github.com/shu-chen-dot-ca) since October 2026.
 | [surveyjs/survey-creator](https://github.com/surveyjs/survey-creator) 🚀 | 1,286 🌟 | [#8170](https://github.com/surveyjs/survey-creator/pull/8170) (co-author) | $`\color{green}\textsf{+79}`$ $`\color{red}\textsf{-0}`$ |
 | [NVIDIA-NeMo/Automodel](https://github.com/NVIDIA-NeMo/Automodel) 🚀 | 1,165 🌟 | [#4934](https://github.com/NVIDIA-NeMo/Automodel/pull/4934)<br>[#4677](https://github.com/NVIDIA-NeMo/Automodel/pull/4677) | $`\color{green}\textsf{+221}`$ $`\color{red}\textsf{-16}`$<br>$`\color{green}\textsf{+97}`$ $`\color{red}\textsf{-29}`$ |
 | [gdt050579/AppCUI-rs](https://github.com/gdt050579/AppCUI-rs) 🚀 | 410 🌟 | [#288](https://github.com/gdt050579/AppCUI-rs/pull/288) | $`\color{green}\textsf{+98}`$ $`\color{red}\textsf{-0}`$ |
+| [readest/foliate-js](https://github.com/readest/foliate-js) 🚀 | 19 🌟 | [#247](https://github.com/readest/foliate-js/pull/247) | $`\color{green}\textsf{+24}`$ $`\color{red}\textsf{-1}`$ |
 
 <!-- merged-prs-full:end -->
