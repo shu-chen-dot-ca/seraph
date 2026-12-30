@@ -17,10 +17,12 @@ same totals and table with every merged pull request in it, small ones too (not 
 known).
 
 Pull requests someone else merged with a commit that credits you as co-author ("Co-authored-by: ... <your noreply
-address>"), in a repository where you have a pull request closed without a merge (a maintainer closed yours and merged
-the fix themselves, with your credit), are in the table too, in their repository's row, marked "(co-author)", and the
-totals line ends "and co-authored N more". They don't change the three counts or the merge rate, which match GitHub's
-search.
+address>") or with a commit of your own in it, in a repository where you have a pull request closed without a merge (a
+maintainer closed yours and merged the fix themselves, with your credit, or put your commits in a pull request of
+theirs: hermes-agent's #177300 has the commit of your closed #159697), are in the table too, in their repository's row,
+marked "(co-author)": the link is the merged one, not your closed one. The totals line ends "and co-authored N more",
+and the heading's line and the counts say how many too. They don't change the three counts or the merge rate, which
+match GitHub's search.
 
 A README.md is yours: only its parts between two markers change, <!-- name:start --> and <!-- name:end -->, each on a
 line of its own, and a README.md may have any of them (PARTS):
@@ -34,7 +36,8 @@ line of its own, and a README.md may have any of them (PARTS):
   of each day, from the first to the newest, drawn as SVG in the app's dark look (nothing but text is needed to make
   it, so it is made wherever Seraph runs). Its alt text says the same in words.
 And everywhere in a README.md, a link "**N** merged" to one repository's merged pull requests of yours
-(https://github.com/owner/name/pulls?q=is%3Apr+is%3Amerged+author%3Ayou) gets that repository's number. Everything else
+(https://github.com/owner/name/pulls?q=is%3Apr+is%3Amerged+author%3Ayou) gets that repository's number, and a link
+"N 🌟" to one repository's stargazers (https://github.com/owner/name/stargazers) gets its stars. Everything else
 stays as you wrote it: the pull requests you picked as examples too. When nothing changed, nothing is committed.
 What changed in a repository (its README.md, and in Seraph's own the full list and the chart) is one commit on its
 default branch, as you: pull before you push Seraph's own. They are docs, so none of them makes a release
@@ -85,7 +88,7 @@ def table(your_repositories, login: str, email: str) -> dict:
     """The totals line and the table, in Markdown: one row per repository with its stars, the most starred first, each
     one's pull requests newest first. email is your noreply address, for the ones you co-authored. Returns
     {"parts": each of PARTS' text, "full_list": FULL_LIST's, "chart": CHART's, "merged_in": how many of yours each
-    repository merged}."""
+    repository merged, "stars": each repository's stars}."""
     query = f"is:pr is:merged is:public author:{login} -user:{login}"
     nodes = []
     after = None
@@ -112,11 +115,13 @@ def table(your_repositories, login: str, email: str) -> dict:
         after = search["pageInfo"]["endCursor"]
 
     # The ones you co-authored: someone else's merged pull request with a commit that credits you ("Co-authored-by:"
-    # with your noreply address), in a repository where you have one closed without a merge. That leaves out a mirror
-    # of the repository and a squash that only carried an old commit of yours along.
+    # with your noreply address) or with a commit of your own (a maintainer closed yours and put its commits in one of
+    # theirs), in a repository where you have one closed without a merge. That leaves out a mirror of the repository
+    # and a squash that only carried an old commit of yours along.
     closed_repos = []
     for node in closed:
-        closed_repos.append(node["repository"]["nameWithOwner"])
+        if node["repository"]["nameWithOwner"] not in closed_repos:
+            closed_repos.append(node["repository"]["nameWithOwner"])
     commits = []
     with your_repositories.client() as client:
         for page in range(1, MAX_PAGES + 1):
@@ -129,19 +134,41 @@ def table(your_repositories, login: str, email: str) -> dict:
                     commits.append(item)
             if len(items) < 100:
                 break
-        # The pull requests that merged those commits, each once.
+        # Your own commits on the main branch of each of those repositories.
+        for repo in closed_repos:
+            for page in range(1, MAX_PAGES + 1):
+                response = client.get(f"/repos/{repo}/commits", params={"author": login, "per_page": 100, "page": page})
+                # Gone, moved or empty: nothing of yours to find there.
+                if response.status_code in [301, 404, 409]:
+                    break
+                response.raise_for_status()
+                items = response.json()
+                for item in items:
+                    commits.append({"sha": item["sha"], "repository": {"full_name": repo}, "own": True})
+                if len(items) < 100:
+                    break
+        # The pull requests that merged those commits, each once. A commit that one of your own pull requests merged is
+        # counted already: nothing is co-authored there, whoever carried it along later.
         pull_urls = []
+        # The commits of your own in each of them, by its address.
+        own_shas = {}
         for item in commits:
             repo = item["repository"]["full_name"]
             if repo not in closed_repos:
                 continue
             response = client.get(f"/repos/{repo}/commits/{item['sha']}/pulls")
             response.raise_for_status()
-            for pull in response.json():
-                if pull["merged_at"] is None or pull["user"]["login"] == login or pull["base"]["repo"]["full_name"] != repo:
+            pulls = [pull for pull in response.json() if pull["merged_at"] is not None]
+            if any(pull["user"]["login"] == login for pull in pulls):
+                continue
+            for pull in pulls:
+                if pull["base"]["repo"]["full_name"] != repo:
                     continue
                 if pull["url"] not in pull_urls:
                     pull_urls.append(pull["url"])
+                    own_shas[pull["url"]] = []
+                if item.get("own"):
+                    own_shas[pull["url"]].append(item["sha"])
         # Each one read in full for its lines, in the same shape as the search's.
         coauthored = []
         for url in pull_urls:
@@ -153,12 +180,24 @@ def table(your_repositories, login: str, email: str) -> dict:
                 "url": pull["base"]["repo"]["html_url"],
                 "stargazerCount": pull["base"]["repo"]["stargazers_count"],
             }
+            additions = pull["additions"]
+            deletions = pull["deletions"]
+            # One with commits of your own: only their lines are yours, not the whole pull request's (openmed's #5837
+            # has ten of yours among 138,000 lines).
+            if own_shas[url]:
+                additions = 0
+                deletions = 0
+            for sha in own_shas[url]:
+                response = client.get(f"/repos/{repository['nameWithOwner']}/commits/{sha}")
+                response.raise_for_status()
+                additions += response.json()["stats"]["additions"]
+                deletions += response.json()["stats"]["deletions"]
             coauthored.append({
                 "number": pull["number"],
                 "url": pull["html_url"],
                 "mergedAt": pull["merged_at"],
-                "additions": pull["additions"],
-                "deletions": pull["deletions"],
+                "additions": additions,
+                "deletions": deletions,
                 "repository": repository,
                 "coauthor": True,
             })
@@ -199,7 +238,7 @@ def table(your_repositories, login: str, email: str) -> dict:
         full[name]["lines"].append(added + " " + removed)
 
     if not nodes:
-        return {"parts": {"merged-prs": "No merged pull requests yet."}, "full_list": "# Merged pull requests\n\nNo merged pull requests yet.\n", "chart": "", "merged_in": {}}
+        return {"parts": {"merged-prs": "No merged pull requests yet."}, "full_list": "# Merged pull requests\n\nNo merged pull requests yet.\n", "chart": "", "merged_in": {}, "stars": {}}
     # Above the table, the totals of all of them, not only the ones shown. The empty line keeps the table from running
     # into it.
     seraph = "Seraph"
@@ -270,14 +309,26 @@ def table(your_repositories, login: str, email: str) -> dict:
         median = (waits[len(waits) // 2 - 1] + waits[len(waits) // 2]) / 2
     heading = f"## {len(nodes):,} pull requests merged in {len(every_repo):,} projects"
     under = f"{rate}% merge rate · {median:.1f} days to merge (median) · **[all of them are listed below](#merged-pull-requests)**"
+    # The ones you co-authored, on their own, as in the totals.
+    if coauthored:
+        under = f"{rate}% merge rate · {median:.1f} days to merge (median) · {len(coauthored):,} more co-authored · **[all of them are listed below](#merged-pull-requests)**"
     parts["merged-prs-heading"] = heading + "\n\n" + under
     # The counts, on one line.
     parts["merged-prs-counts"] = f"**[{len(nodes):,} merged]({merged_url})** in {len(every_repo):,} projects · **{rate}%** merge rate · [{open_count:,} open]({open_url}) · [{len(closed):,} closed]({closed_url})"
+    # And the ones you co-authored, with a link to the full list, which marks them (when Seraph's repository is known).
+    if coauthored and SELF_REPO != "":
+        parts["merged-prs-counts"] += f" · [{len(coauthored):,} co-authored](https://github.com/{SELF_REPO}/blob/HEAD/{FULL_LIST})"
+    elif coauthored:
+        parts["merged-prs-counts"] += f" · {len(coauthored):,} co-authored"
     # How many of yours each repository merged, for the "N merged" links.
     merged_in = {}
     for node in nodes:
         name = node["repository"]["nameWithOwner"]
         merged_in[name] = merged_in.get(name, 0) + 1
+    # Each repository's stars, for the "N 🌟" links.
+    stars = {}
+    for node in rows:
+        stars[node["repository"]["nameWithOwner"]] = node["repository"]["stargazerCount"]
 
     # The chart: how many were merged by the end of each day (UTC), from the day before the first, so the line starts
     # at 0, to the day of the newest.
@@ -324,7 +375,7 @@ def table(your_repositories, login: str, email: str) -> dict:
     first = merged_days[0]
     newest = merged_days[-1]
     parts["merged-prs-chart"] = f"![Merged pull requests, from the first on {first:%B} {first.day} to {len(nodes):,} on {newest:%B} {newest.day}]({CHART})"
-    return {"parts": parts, "full_list": "# Merged pull requests\n\n" + "\n".join(full_lines) + "\n", "chart": "\n".join(svg) + "\n", "merged_in": merged_in}
+    return {"parts": parts, "full_list": "# Merged pull requests\n\n" + "\n".join(full_lines) + "\n", "chart": "\n".join(svg) + "\n", "merged_in": merged_in, "stars": stars}
 
 
 def update(your_repositories) -> str:
@@ -376,6 +427,10 @@ def update(your_repositories) -> str:
             for name, count in numbers["merged_in"].items():
                 link = f"merged](https://github.com/{name}/pulls?q=is%3Apr+is%3Amerged+author%3A{login})"
                 new = re.sub(r"\[\*\*[\d,]+\*\* " + re.escape(link), f"[**{count:,}** {link}", new, flags=re.IGNORECASE)
+            # And each "N 🌟" link to one repository's stargazers: its stars now.
+            for name, count in numbers["stars"].items():
+                link = f"🌟](https://github.com/{name}/stargazers)"
+                new = re.sub(r"\[[\d,]+ " + re.escape(link), f"[{count:,} {link}", new, flags=re.IGNORECASE)
             # The files that changed, by path.
             changed = {}
             if new != old:
